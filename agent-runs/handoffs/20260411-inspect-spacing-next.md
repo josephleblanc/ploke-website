@@ -1,4 +1,4 @@
-# Handoff: Multi-Surface Terminal Spike Implemented
+# Handoff: Static Atlas Sizing Next
 
 Date: `2026-04-11`
 
@@ -14,6 +14,8 @@ The user wants the site to stay terminal-native, but header/footer/nav text may 
 
 This keeps each surface internally uniform while allowing different cell metrics later.
 
+The immediate next topic is static font atlas generation for different text scales while staying on the stable crates.io `ratzilla = "0.3.0"` dependency.
+
 ## Git State
 
 Initial commit already exists:
@@ -22,7 +24,13 @@ Initial commit already exists:
 8f6f5d8 Initial Ploke website prototype
 ```
 
-This handoff was updated immediately before committing the multi-surface spike.
+Current committed history includes:
+
+```text
+1314ac9 Add multi-surface terminal site spike
+```
+
+This handoff is being updated before committing the static-atlas investigation notes.
 
 ## Runtime State
 
@@ -50,6 +58,13 @@ Old prototypes remain explicit:
 http://localhost:8080/?prototype=page_sections_v1
 http://localhost:8080/?prototype=bar_chart_studies_v1
 ```
+
+Browser validation result from user:
+
+- `/?multi_surface=1` looks basically the same as `/`.
+- The main visual difference is the removed enclosing outer box around header/body/footer.
+- User likes the no-outer-box layout.
+- Inspector appears in the top-right of the center/body surface, which is acceptable.
 
 ## Multi-Surface Implementation
 
@@ -81,6 +96,8 @@ The query flag `?multi_surface=1` adds `body.has-multi-surface`, which switches 
 
 Current multi-surface mode still uses the same WebGL font atlas for all three surfaces. This proves the architecture split only. It does not yet prove different cell metrics.
 
+The missing enclosing page-wide border in multi-surface mode is expected because there is no longer one terminal buffer spanning header/body/footer.
+
 ## Render Path
 
 `src/site/app.rs` now has:
@@ -108,6 +125,13 @@ When running in WASM and `?multi_surface=1` is present, startup uses:
 - one `Terminal<WebGl2Backend>` for `#ploke-footer`
 
 Each terminal owns its own `draw_web` loop. This is acceptable for the spike. If it becomes costly later, consider a custom scheduler, but do not optimize prematurely.
+
+The user wants performance metrics for multiple draw surfaces before committing fully to this direction. `ratzilla 0.3.0` has `WebGl2BackendOptions::measure_performance(true)`, which records browser Performance API measures for backend phases such as:
+
+- `sync-terminal-buffer`
+- `webgl-render`
+
+A reasonable next implementation is a query flag such as `?perf=1` that enables `measure_performance(true)` for the default and multi-surface paths without changing normal behavior.
 
 ## Input Routing
 
@@ -177,6 +201,83 @@ Current exposed fields:
 
 The likely next layout/editor work is still sizing, but the user shifted immediate attention toward text scale and multi-surface terminals.
 
+## Font Atlas Findings
+
+Stay on crates.io `ratzilla = "0.3.0"` for now. The user is wary of unreleased/local dependency behavior, and that is the correct near-term production posture.
+
+Confirmed with `cargo search` on `2026-04-11`:
+
+```text
+ratzilla = "0.3.0"
+```
+
+`ratzilla 0.3.0` depends on:
+
+```text
+beamterm-renderer = "0.10.0"
+beamterm-data = "0.10.0"
+```
+
+The crates.io `ratzilla 0.3.0` WebGL backend exposes only:
+
+```rust
+WebGl2BackendOptions::font_atlas(FontAtlasData)
+```
+
+It does not expose dynamic font atlas support.
+
+The local `web-projects/ratzilla` checkout has newer/unreleased API despite also declaring `version = "0.3.0"`:
+
+```rust
+FontAtlasConfig::Dynamic(Vec<String>, f32)
+WebGl2BackendOptions::font_atlas_config(...)
+```
+
+Do not switch to that local ratzilla unless the user explicitly decides to depend on unreleased/forked behavior.
+
+Adding `beamterm-renderer` directly as a dependency does not configure ratzilla's internal backend. `WebGl2Backend` owns a private Beamterm terminal internally, so a newer direct `beamterm-renderer` dependency would only add a second renderer version unless we bypass or patch ratzilla.
+
+The stable near-term path is static atlas files:
+
+1. Generate `.atlas` files compatible with `beamterm-data 0.10.0`.
+2. Commit selected generated files under something like `assets/font-atlases/`.
+3. Load them with `FontAtlasData::from_binary(include_bytes!(...))`.
+4. Pass them into `WebGl2BackendOptions::font_atlas(...)` per surface.
+
+Current embedded default atlas metadata was checked with a temporary offline helper:
+
+```text
+font_name=Hack
+font_size=14.94
+cell_size=(11, 18)
+texture_dimensions=(11, 576, 163)
+glyphs=4636
+```
+
+So the current font is `Hack`. The user has downloaded/cloned the Hack font repo into `web-projects`.
+
+The user is interested in generating several one-off static atlas binaries for size exploration, then keeping only the ones that survive design selection. Likely first candidates:
+
+```text
+assets/font-atlases/hack-14.atlas
+assets/font-atlases/hack-16.atlas
+assets/font-atlases/hack-18.atlas
+assets/font-atlases/hack-22.atlas
+```
+
+Possibly later:
+
+```text
+assets/font-atlases/hack-nerd-16.atlas
+assets/font-atlases/hack-nerd-20.atlas
+```
+
+Nerd Fonts are viable conceptually and could give richer terminal-native glyph options, but atlas size will grow with glyph coverage and number of sizes. Do not generate a full matrix before proving one custom atlas loads in crates.io ratzilla.
+
+Generator tooling should be treated as dev/build tooling, not runtime site code. The final production WASM only needs the committed `.atlas` assets. Avoid `build.rs` for now; atlas generation is asset production and should not run on every build.
+
+If adding generator tooling, document that it is temporary/prototyping-only and can be removed after final atlas binaries are committed.
+
 ## Typed Id / Graph Direction
 
 Keep this rule:
@@ -236,15 +337,17 @@ cargo run -- snapshot surface footer 100 4
 
 ## Likely Next Step
 
-Validate `http://localhost:8080/?multi_surface=1` in the browser.
+Find a compatible static atlas generation workflow for `beamterm-data 0.10.0`:
 
-Then decide between:
+1. Locate the Hack `.ttf` files in `web-projects`.
+2. Determine whether `beamterm-atlas` is published/installable at a version compatible with `beamterm-data 0.10.0`.
+3. If available, generate one test atlas first, probably Hack at `18px`.
+4. Add an `assets/font-atlases/` directory.
+5. Wire the test atlas only to `SurfaceId::Header` in `?multi_surface=1`.
+6. Run `cargo check`, `cargo check --target wasm32-unknown-unknown`, and a browser visual check.
+7. Only then generate multiple sizes.
 
-- keep same atlas and first tune header/body/footer surface heights
-- generate/import a second `FontAtlasData` with larger cell metrics for the header
-- make multi-surface mode the default production runtime after browser validation
-
-The key unknown is the font atlas pipeline. `WebGl2BackendOptions::font_atlas(...)` supports custom atlases, but we still need to locate or build a clean way to generate/import one.
+Do not use arbitrary latest `beamterm-atlas` unless it is confirmed compatible with the atlas version expected by `beamterm-data 0.10.0`; the deserializer checks atlas version and will reject incompatible binaries.
 
 ## Future Persistence Direction
 
