@@ -1,0 +1,255 @@
+use std::{io, time::Duration};
+
+use ratatui::{
+    layout::Rect,
+    style::Style,
+    widgets::{Block, Clear},
+    Frame,
+};
+use ratzilla::event::{KeyCode, KeyEvent, MouseEventKind};
+
+use crate::{
+    site::{
+        components::{footer::render_footer, header_nav::HeaderNav, section::section_index},
+        data::SiteData,
+        pages::home::HomePage,
+        route::Route,
+        shell::SiteShell,
+    },
+    ui::{
+        chrome::colors,
+        input::{ElementId, InputEvent, InteractiveRegion},
+    },
+};
+
+pub struct SiteApp {
+    route: Route,
+    data: SiteData,
+    shell: SiteShell,
+    home: HomePage,
+    header_nav: HeaderNav,
+    selected: Option<ElementId>,
+    inspector_property: usize,
+}
+
+impl SiteApp {
+    pub fn new() -> Self {
+        Self {
+            route: Route::Home,
+            data: SiteData,
+            shell: SiteShell::new(),
+            home: HomePage::default(),
+            header_nav: HeaderNav::new(),
+            selected: None,
+            inspector_property: 0,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        "site"
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, _elapsed: Duration) {
+        let viewport = frame.area();
+        frame.render_widget(
+            Block::new().style(Style::default().bg(colors::BG)),
+            viewport,
+        );
+
+        let outer = self.shell.outer_block();
+        frame.render_widget(outer, viewport);
+
+        let layout = self.shell.layout(viewport);
+        match self.route {
+            Route::Home => {
+                self.header_nav.render(
+                    frame,
+                    layout.header,
+                    self.home.active_section(layout.body),
+                    self.selected,
+                );
+                self.home.render(frame, layout.body);
+                render_footer(
+                    frame,
+                    layout.footer,
+                    self.home.scroll(),
+                    self.home.max_scroll(layout.body),
+                );
+            }
+        }
+        self.render_inspector(frame, layout.shell);
+
+        let _ = &self.data;
+    }
+
+    pub fn render_pane(
+        &mut self,
+        frame: &mut Frame,
+        full_viewport: Rect,
+        pane_id: &str,
+        _elapsed: Duration,
+    ) -> io::Result<()> {
+        let area = frame.area();
+        frame.render_widget(Block::new().style(Style::default().bg(colors::BG)), area);
+
+        let layout = self.shell.layout(full_viewport);
+        match pane_id {
+            "header" => self.header_nav.render(frame, area, "hero", None),
+            "footer" => render_footer(frame, area, 0, 0),
+            id if self.home.render_pane(frame, area, id) => {}
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "unknown site pane id: expected header, body, footer, hero, demo, explanation, evals, cta, more-info",
+                ));
+            }
+        }
+
+        let _ = layout;
+        Ok(())
+    }
+
+    pub fn pane_rect(&self, full_viewport: Rect, pane_id: &str) -> Option<Rect> {
+        let layout = self.shell.layout(full_viewport);
+        match pane_id {
+            "header" => Some(layout.header),
+            "body" => Some(layout.body),
+            "footer" => Some(layout.footer),
+            id if section_index(id).is_some() => Some(layout.body),
+            _ => None,
+        }
+    }
+
+    pub fn collect_interactive_regions(&self, viewport: Rect, out: &mut Vec<InteractiveRegion>) {
+        let layout = self.shell.layout(viewport);
+        out.push(
+            InteractiveRegion::new(ElementId::BODY, layout.body)
+                .focusable()
+                .scrollable()
+                .primary(),
+        );
+        self.header_nav
+            .collect_interactive_regions(layout.header, out);
+        out.push(InteractiveRegion::new(ElementId::HEADER, layout.header).focusable());
+        out.push(InteractiveRegion::new(ElementId::FOOTER, layout.footer).focusable());
+    }
+
+    pub fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>) {
+        match event {
+            InputEvent::Key(key_event) if self.selected.is_some() => {
+                self.handle_inspector_key(key_event);
+            }
+            InputEvent::Mouse(mouse_event)
+                if target.is_some_and(|id| self.is_inspectable(id))
+                    && mouse_event.event == MouseEventKind::Pressed =>
+            {
+                if self.selected != target {
+                    self.inspector_property = 0;
+                }
+                self.selected = target;
+            }
+            InputEvent::Mouse(mouse_event)
+                if mouse_event.event == MouseEventKind::Pressed
+                    && !target.is_some_and(|id| self.is_inspectable(id)) =>
+            {
+                self.selected = None;
+                self.inspector_property = 0;
+            }
+            event => self.home.handle_input(event, target),
+        }
+    }
+
+    pub fn show_inspector_for_snapshot(&mut self, selected: ElementId, property: usize) -> bool {
+        if !self.is_inspectable(selected) {
+            return false;
+        }
+
+        self.selected = Some(selected);
+        self.inspector_property = property % self.selected_property_count().max(1);
+        true
+    }
+
+    fn render_inspector(&self, frame: &mut Frame, shell_area: Rect) {
+        let Some(selected) = self.selected else {
+            return;
+        };
+        let width = shell_area.width.min(42);
+        let height = 11.min(shell_area.height);
+        let area = Rect::new(
+            shell_area.x + shell_area.width.saturating_sub(width),
+            shell_area.y,
+            width,
+            height,
+        );
+
+        frame.render_widget(Clear, area);
+        if let Some(button) = self.header_nav.button(selected) {
+            button.render_inspector(frame, area, self.inspector_property);
+        } else {
+            self.shell
+                .render_inspector(frame, area, selected, self.inspector_property);
+        }
+    }
+
+    fn handle_inspector_key(&mut self, key_event: KeyEvent) {
+        if key_event.code == KeyCode::Esc {
+            self.selected = None;
+            self.inspector_property = 0;
+            return;
+        }
+
+        if matches!(key_event.code, KeyCode::Char(']') | KeyCode::Down) {
+            self.next_inspector_property();
+            return;
+        }
+
+        if matches!(key_event.code, KeyCode::Char('[') | KeyCode::Up) {
+            self.previous_inspector_property();
+            return;
+        }
+
+        let Some(selected) = self.selected else {
+            return;
+        };
+
+        if let Some(button) = self.header_nav.button_mut(selected) {
+            button.handle_inspector_key(key_event.code, self.inspector_property);
+        } else {
+            self.shell
+                .handle_inspector_key(selected, key_event.code, self.inspector_property);
+        }
+    }
+
+    fn next_inspector_property(&mut self) {
+        let count = self.selected_property_count();
+        if count > 0 {
+            self.inspector_property = (self.inspector_property + 1) % count;
+        }
+    }
+
+    fn previous_inspector_property(&mut self) {
+        let count = self.selected_property_count();
+        if count > 0 {
+            self.inspector_property = (self.inspector_property + count - 1) % count;
+        }
+    }
+
+    fn selected_property_count(&self) -> usize {
+        self.selected.map_or(0, |selected| {
+            self.header_nav
+                .button(selected)
+                .map(|button| button.property_count())
+                .unwrap_or_else(|| self.shell.property_count(selected))
+        })
+    }
+
+    fn is_inspectable(&self, id: ElementId) -> bool {
+        self.header_nav.button(id).is_some() || id == ElementId::HEADER || id == ElementId::FOOTER
+    }
+}
+
+impl Default for SiteApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}

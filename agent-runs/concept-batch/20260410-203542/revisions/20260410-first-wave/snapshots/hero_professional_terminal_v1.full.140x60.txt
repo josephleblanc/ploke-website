@@ -1,0 +1,60 @@
+╭ PLOKE   code graph context for terminal-native LLM collaboration─────────────────────────────────────────────────────────────────────────╮
+│ Product   Blog   GitHub   License   Contact                                                                                              │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│╭ What Ploke Is ──────────────────────────────────────────────────────────────╮╭ Graph Artifact ─────────────────────────────────────────╮│
+││ PLOKE  //  structural context for terminal-native collaboration             ││ repo ──parse──▶ code graph ──context──▶ model           ││
+││                                                                             ││ │            │                │                         ││
+││ A Rust and WebAssembly website for the code graph parser that gives an LLM  ││ parser.rs      tokenizer.rs      tests                  ││
+││ the right repository context before it has to guess.                        ││                                                         ││
+││                                                                             ││ stage: parse repo -> build graph                        ││
+││ ■ Native parsing turns repository text into a navigable code graph, not     ││                                                         ││
+││ loose snippets.                                                             ││ eval: pass 8  fail 6                                    ││
+││ ■ Eval snapshots stay visible so the proof is part of the first impression. ││                                                         ││
+││ ■ The interface stays terminal-centric without becoming a literal shell.    ││                                                         ││
+│╰─────────────────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────╯│
+│╭ Concrete Example ───────────────────────────────────────────────────────────╮╭ Eval Metric ────────────────────────────────────────────╮│
+││ Mini example  //  raw grep vs graph neighborhood                            ││ Eval proof  //  derived from the latest public snapshot ││
+││                                                                             ││                                                         ││
+││ raw grep   src/**/*.rs  "parse"  42 matches                                 ││ batch ripgrep-all                                       ││
+││ graph      parser.rs -> tokenizer.rs -> tests                               ││ model alibaba/qwen/qwen3.6-plus                         ││
+││ result   fewer files, stronger context, less guesswork                      ││ attempted 14                                            ││
+││ why     fewer hops for the model and fewer surprises for the user           ││ success 57.1%                                           ││
+││                                                                             ││ instances 8 pass / 6 fail / 14 total                    ││
+││ Rust-first   terminal aesthetic   dual licensed                             │╰─────────────────────────────────────────────────────────╯│
+││                                                                             │╭ Selected Instances ─────────────────────────────────────╮│
+││                                                                             ││ Selected rows  //  concrete eval outcomes from the      ││
+││                                                                             ││ snapshot                                                ││
+││                                                                             ││                                                         ││
+││                                                                             ││ • BurntSushi__ripgrep-2626  grounded                    ││
+││                                                                             ││ • BurntSushi__ripgrep-2610  grounded                    ││
+││                                                                             ││ • BurntSushi__ripgrep-1642  indexing timeout            ││
+││                                                                             ││ • BurntSushi__ripgrep-1367  indexing timeout            ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+││                                                                             ││                                                         ││
+│╰─────────────────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────╯│
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                   GitHub    Blog    License    Contact                                                   │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,317 @@
+=== section_black_box_opens_v1:reveal @ 0ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  ·  parser                                                                   │
+│ code graph instead of the fog               ││ parser  ·  symbols                                                                      │
+│ decorative noise band                       ││ symbols  ·  scope                                                                       │
+│ <~+< /}&/ &/}& }&/$ ]$;] ;]$; $>@= @=>@ >@  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state closed  graph   0%  proof   0%        ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+=== section_black_box_opens_v1:reveal @ 250ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  ·  parser                                                                   │
+│ code graph instead of the fog               ││ parser  ·  symbols                                                                      │
+│ decorative noise band                       ││ symbols  ·  scope                                                                       │
+│ <~+< /}&/ &/}& }&/$ ]$;] ;]$; $>@= @=>@ >@  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state closed  graph   0%  proof   0%        ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+=== section_black_box_opens_v1:reveal @ 500ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  ·  parser                                                                   │
+│ code graph instead of the fog               ││ parser  ·  symbols                                                                      │
+│ decorative noise band                       ││ symbols  ·  scope                                                                       │
+│ <~+< /}&/ &/}& }&/$ ]$;] ;]$; $>@= @=>@ >@  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state closed  graph   0%  proof   0%        ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+=== section_black_box_opens_v1:reveal @ 1000ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  →  parser                                                                   │
+│ code graph instead of the fog               ││ parser  →  symbols                                                                      │
+│ decorative noise band                       ││ symbols  →  scope                                                                       │
+│ <~+< /}&/ &/}& }&/$ ]$;] ;]$; $>@= @=>@ >@  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state opening  graph  27%  proof   0%       ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+=== section_black_box_opens_v1:reveal @ 1500ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  →  parser                                                                   │
+│ code graph instead of the fog               ││ parser  →  symbols                                                                      │
+│ decorative noise band                       ││ symbols  →  scope                                                                       │
+│ stabilized                                  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state opening  graph  73%  proof  42%       ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯
+
+=== section_black_box_opens_v1:reveal @ 2500ms ===
+╭ Opening Box ────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────────────────────────────────╮
+│ BLACK BOX  //  closed -> open               ││ GRAPH VIEW  //  structure appears                                                       │
+│                                             ││                                                                                         │
+│ small box                                   ││ crate root  →  parser                                                                   │
+│ code graph instead of the fog               ││ parser  →  symbols                                                                      │
+│ decorative noise band                       ││ symbols  →  scope                                                                       │
+│ stabilized                                  ││                                                                                         │
+│ repo input -> structure -> proof            ││ callers    ── callees ── tests                                                          │
+│                                             ││ files      ── refs ── prompt pack                                                       │
+│ state opening  graph 100%  proof 100%       ││ docs       ── notes ── review                                                           │
+│                                             ││                                                                                         │
+│                                             ││ The box opens into a readable neighborhood instead of a decorative noise field.         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             ││                                                                                         │
+│                                             │╰─────────────────────────────────────────────────────────────────────────────────────────╯
+│                                             │╭ Signal ─────────────────────────────────────────────────────────────────────────────────╮
+│                                             ││ PROOF  //  eval snapshot                                                                │
+│                                             ││                                                                                         │
+│                                             ││ batch: ripgrep-all                                                                      │
+│                                             ││ model: alibaba/qwen/qwen3.6-plus                                                        │
+│                                             ││ signal: 57.1%                                                                           │
+│                                             ││                                                                                         │
+╰─────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,60 @@
+╭ PLOKE   code graph context for terminal-native LLM collaboration─────────────────────────────────────────────────────────────────────────╮
+│ Product   Blog   GitHub   License   Contact                                                                                              │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│╭ Inbound Ring ─────────────────╮╭ Neighborhood Graph ──────────────────────────────────────────────────╮╭ Outbound Ring ────────────────╮│
+││ callers   inbound edges into  ││    Ploke gives the model the graph neighborhood around your code.    ││ callees   what this node      ││
+││ the selected symbol           ││                                                                      ││ pulls in                      ││
+││ render() -> render_pane()     ││                      callers   ╲       ╱   tests                     ││ graph::context::neighbors()   ││
+││ snapshot_pane() -> focus      ││                                 ╲   ╱                                ││ build_context_from_graph()    ││
+││ tests   proof snapshots and   ││                        collect_neighborhood()                        ││                               ││
+││ sampled frames                ││                                                                      ││ types     structural          ││
+││ snapshot_full() -> proof rail ││                      callees   ╱       ╲   types                     ││ signatures                    ││
+││ snapshot_anim() -> sampled    ││                                 ╱   ╲                                ││ GraphNode / EdgeKind          ││
+││ frames                        ││                    modules   selected neighborhood                   ││                               ││
+││ graph hop: callers            ││                                                                      ││ modules   repo slice owning   ││
+││                               ││            legend: callers  tests  callees  types  modules           ││ the prototype                 ││
+││                               ││                same graph, different highlighted ring                ││ prototype file                ││
+││                               ││                                                                      ││                               ││
+││                               ││                            phase: callers                            ││ hero_graph_neighborhood_v1.rs ││
+││                               ││                      selected ring: callers ring                     ││                               ││
+││                               ││              focus detail: render and layout entrypoints             ││                               ││
+││                               ││                 selected hop: graph -> eval -> proof                 ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+││                               ││                                                                      ││                               ││
+│╰───────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯╰───────────────────────────────╯│
+│╭ Selected Proof ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+││ proof   live eval snapshot   batch ripgrep-all                                                                                         ││
+││ neighborhood callers ring                                                                                                              ││
+││ ██████████████░░░░░░░░░░  57.1%                                                                                                        ││
+││ pass 8  fail 6  total 14                                                                                                               ││
+││ alibaba/qwen/qwen3.6-plus                                                                                                              ││
+││ selected scope graph neighborhood -> eval task -> proof                                                                                ││
+││ Ploke gives the LLM this neighborhood directly, not the fog around it.                                                                 ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+│╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                   github    blog    license    contact                                                   │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,60 @@
+╭ PLOKE   code graph context for terminal-native LLM collaboration─────────────────────────────────────────────────────────────────────────╮
+│ Product   Blog   GitHub   License   Contact                                                                                              │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│╭ Context Diff ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+││ GENERIC AGENT CONTEXT  file chunks, grep output, read_file spam                                                                        ││
+││ PLOKE GRAPH CONTEXT  relationships, neighborhoods, and targeted evidence                                                               ││
+││                                                                                                                                        ││
+│╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
+│╭ Generic Agent ───────────────────────────────────────────────────╮╭ Ploke Context ─────────────────────────────────────────────────────╮│
+││ GENERIC STACK  // fragmented and repetitive                      ││ PLOKE GRAPH  // structured and targeted                            ││
+││                                                                  ││                                                                    ││
+││ ### generic agent context                                        ││ ### ploke graph context                                            ││
+││ read_file: src/lib.rs -> raw text                                ││ module: parser -> symbol table                                     ││
+││ read_file: src/main.rs -> raw text                               ││ trait: Pane -> render_timed                                        ││
+││ grep: fn parse -> a string of matches                            ││ impl: graph -> callers -> tests                                    ││
+││ chunk: 1,200 lines with no graph                                 ││ edge: tests -> evidence                                            ││
+││ repeat: read_file / grep / read_file                             ││ edge: evidence -> decision                                         ││
+││ waste: repeated lookup burns tokens                              ││ proof: 8 solved / 6 failed                                         ││
+││ risk: the model sees noise before structure                      ││ benefit: compact, inspectable, grounded                            ││
+││                                                                  ││ benefit: the LLM gets neighborhoods instead of noise               ││
+││ Effect: lots of raw text, little structural guidance.            ││                                                                    ││
+││ Budget: raw ██████████████░░                                     ││ Batch: ripgrep-all                                                 ││
+││ lookup loop: grep -> read_file -> grep                           ││ Provider: alibaba                                                  ││
+││ graph: unavailable                                               ││ Model: qwen3.6-plus                                                ││
+││ result: slower answers, weaker confidence                        ││ Budget: graph █████████░░░░░░░                                     ││
+││ Batch: ripgrep-all                                               ││ lookup loop: symbol -> callers -> tests                            ││
+││                                                                  ││ graph: visible                                                     ││
+││                                                                  ││ result: faster answers, auditable evidence                         ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+││                                                                  ││                                                                    ││
+│╰──────────────────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────╯│
+│╭ Summary ──────────╮╭ Bars ──────────╮╭ Instances ──────────────────────────────────────────────────────────────────────────────────────╮│
+││ Eval proof        ││ Success        ││ Selected instances                                                                              ││
+││                   ││ ███████░░░░░   ││                                                                                                 ││
+││ batch ripgrep-all ││ pass 8         ││ 1. BurntSushi__ripgrep… completed                                                               ││
+││ provider alibaba  ││                ││ 2. BurntSushi__ripgrep… completed                                                               ││
+││ model             ││ Failure        ││ 3. BurntSushi__ripgrep… completed                                                               ││
+││ qwen3.6-plus      ││ █████░░░░░░░   ││ 4. BurntSushi__ripgrep… failed                                                                  ││
+││ rate 57.1%        ││ fail 6         ││ 5. BurntSushi__ripgrep… failed                                                                  ││
+││ attempted 14      ││                ││ 6. BurntSushi__ripgrep… failed                                                                  ││
+││                   ││                ││                                                                                                 ││
+│╰───────────────────╯╰────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────╯│
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                  github  /  blog  /  license  /  contact                                                 │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

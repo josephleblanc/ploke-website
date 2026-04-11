@@ -1,0 +1,52 @@
+╭ Graph Artifact ─────────────────────────────────────────╮
+│ repo ──parse──▶ code graph ──context──▶ model           │
+│ │            │                │                         │
+│ parser.rs      tokenizer.rs      tests                  │
+│                                                         │
+│ stage: parse repo -> build graph                        │
+│                                                         │
+│ eval: pass 8  fail 6                                    │
+│                                                         │
+│                                                         │
+╰─────────────────────────────────────────────────────────╯
+╭ Eval Metric ────────────────────────────────────────────╮
+│ Eval proof  //  derived from the latest public snapshot │
+│                                                         │
+│ batch ripgrep-all                                       │
+│ model alibaba/qwen/qwen3.6-plus                         │
+│ attempted 14                                            │
+│ success 57.1%                                           │
+│ instances 8 pass / 6 fail / 14 total                    │
+╰─────────────────────────────────────────────────────────╯
+╭ Selected Instances ─────────────────────────────────────╮
+│ Selected rows  //  concrete eval outcomes from the      │
+│ snapshot                                                │
+│                                                         │
+│ • BurntSushi__ripgrep-2626  grounded                    │
+│ • BurntSushi__ripgrep-2610  grounded                    │
+│ • BurntSushi__ripgrep-1642  indexing timeout            │
+│ • BurntSushi__ripgrep-1367  indexing timeout            │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+│                                                         │
+╰─────────────────────────────────────────────────────────╯

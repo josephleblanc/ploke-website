@@ -1,0 +1,60 @@
+╭ PLOKE   code graph context for terminal-native LLM collaboration─────────────────────────────────────────────────────────────────────────╮
+│ Product   Blog   GitHub   License   Contact                                                                                              │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│╭ Query ──────────────────────────────────────────────────────────────────╮╭ Graph ──────────────────────────────────────────────────────╮│
+││ SYMBOL QUERY  // ask for a function by name                             ││ GRAPH NEIGHBORHOOD  // what the model actually sees         ││
+││ Ploke turns one symbol query into the exact neighborhood a model needs. ││ a symbol becomes a compact neighborhood                     ││
+││                                                                         ││                                                             ││
+││ search>                                                                 ││ query      ●── parse_input                                  ││
+││ focus>                                                                  ││ definition ├── src/parser.rs::parse_input                   ││
+││ route>                                                                  ││ callers    ├── main, ui, tests                              ││
+││                                                                         ││ tests      ├── parser spec, regression cases                ││
+││ model: alibaba/qwen3.6-plus                                             ││ docs       └── decision notes, product framing              ││
+││ why it matters: one symbol lookup can pull the exact neighborhood the   ││                                                             ││
+││ model needs.                                                            ││ edge view: the lookup becomes a compact neighborhood        ││
+││                                                                         ││ instead of raw file sprawl.                                 ││
+││                                                                         ││ selected instance: parse_input -> parser, callers, tests,   ││
+││                                                                         ││ docs                                                        ││
+││                                                                         ││                                                             ││
+│╰─────────────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────╯│
+│╭ Lookup ───────────────────────────────────────────────────────────────────╮╭ Evidence ─────────────────────────────────────────────────╮│
+││ LOOKUP PATH  // structural neighborhood                                   ││ PROOF SNAPSHOT  // eval evidence                          ││
+││                                                                           ││ proof must be readable at frame zero                      ││
+││ definition  src/parser.rs  parse_input -> symbol table                    ││                                                           ││
+││ callers     src/ui/prototypes/mod.rs  input routing and graph views       ││ batch    ripgrep-all                                      ││
+││ tests       tests/parser.rs  parse_input keeps context stable             ││ model    alibaba/qwen3.6-plus                             ││
+││ docs        docs/decisions/site-role-framing.md  why the symbol lookup    ││ passed   8                                                ││
+││ belongs in a section                                                      ││ failed   6                                                ││
+││                                                                           ││ total    14                                               ││
+││ selected: parse_input regression keeps the structural neighborhood        ││ rate     57.1%                                            ││
+││ honest.                                                                   ││                                                           ││
+││                                                                           ││ █░  8 pass / 6 fail                                       ││
+││ batch: ripgrep-all                                                        ││                                                           ││
+││                                                                           ││ selected: parse_input regression pairs proof with the     ││
+││                                                                           ││ graph neighborhood.                                       ││
+││                                                                           ││ links: GitHub / Blog / License / Contact                  ││
+││                                                                           ││                                                           ││
+││                                                                           ││                                                           ││
+││                                                                           ││                                                           ││
+││                                                                           ││                                                           ││
+││                                                                           ││                                                           ││
+│╰───────────────────────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────────────────╯│
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│                                   GitHub  Blog  License  Contact  structural lookup, not prompt hunting                                  │
+│                                                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

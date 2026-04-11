@@ -1,0 +1,60 @@
+╭ PLOKE   code graph context for terminal-native LLM collaboration─────────────────────────────────────────────────────────────────────────╮
+│ Product   Blog   GitHub   License   Contact                                                                                              │
+│STATIC ANALYSIS  //  auditable code-graph evidence for Rust teams and buyers                                                              │
+│Batch ripgrep-all  Model alibaba/qwen3.6-plus  Proof 8 pass / 6 fail / 14 total                                                           │
+│                                                                                                                                          │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│╭ Syntax Tree ───────────────────────────────────────────╮╭ Call Graph ──────────────────────────────────────────────────────────────────╮│
+││ SYNTAX TREE  //  repo shape                            ││ CALL GRAPH  //  traversal order                                              ││
+││                                                        ││                                                                              ││
+││ ├── src/ui/prototypes/                                 ││ • render()           -> analysis bands                                       ││
+││ │   ├── hero_static_                                   ││ • hero.json -> proof rail                                                    ││
+││ │   └── analysis_dashboard_v1.rs                       ││ • pane_rect()        -> isolated testing                                     ││
+││ ├── data/evals/derived/                                ││ • instance_results   -> pass / fail audit                                    ││
+││ │   └── hero.json  //  proof source                    ││ • selected provider  -> commercial context                                   ││
+││ └── web-projects/                                      ││                                                                              ││
+││                                                        ││ Focus  graph-aware path selection                                            ││
+││ Thread  hero.json flows into proof and context         ││ Evidence  8 pass / 6 fail                                                    ││
+││ Evidence  batch ripgrep-all  14 instances              ││                                                                              ││
+││                                                        ││                                                                              ││
+│╰────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯│
+│╭ Symbol Table ──────────────────────────────────────────╮╭ Model Context ───────────────────────────────────────────────────────────────╮│
+││ SYMBOL TABLE  //  export map                           ││ MODEL CONTEXT  //  input budget                                              ││
+││                                                        ││                                                                              ││
+││ hero.json  proof source                                ││ provider/model alibaba/qwen/qwen3.6-plus                                     ││
+││ RenderContext  shared snapshot clock                   ││ context mode structured neighborhood                                         ││
+││ pane_rect  testable layout contract                    ││ input source hero.json + graph                                               ││
+││ instance_results  pass/fail evidence                   ││ policy grounded, auditable answers                                           ││
+││                                                        ││ proof rail pass/fail surfaced together                                       ││
+││ Uses  analysis, proof, routing, and pane isolation     ││                                                                              ││
+││ Model  alibaba/qwen/qwen3.6-plus  hero.json            ││ Commercial fit  evidence-backed, not speculative                             ││
+│╰────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────╯│
+│╭ Eval Result ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+││ EVAL RESULT  //  public snapshot                                                                                                       ││
+││                                                                                                                                        ││
+││ batch ripgrep-all                                                                                                                      ││
+││ total 14                                                                                                                               ││
+││ pass 8                                                                                                                                 ││
+││ fail 6                                                                                                                                 ││
+││ rate 57.1%                                                                                                                             ││
+││                                                                                                                                        ││
+││ pass ███████████████░░░░░░░░░░░  8 succeeded                                                                                           ││
+││ fail ███████████░░░░░░░░░░░░░░░  6 failed                                                                                              ││
+││                                                                                                                                        ││
+││ Selected  3 pass / 3 fail  hero.json                                                                                                   ││
+││ 01  PASS  BurntSushi__ripgrep-2626  │  01  FAIL  BurntSushi__ripgrep-1642                                                              ││
+││ 02  PASS  BurntSushi__ripgrep-2610  │  02  FAIL  BurntSushi__ripgrep-1367                                                              ││
+││ 03  PASS  BurntSushi__ripgrep-2576  │  03  FAIL  BurntSushi__ripgrep-1294                                                              ││
+││                                                                                                                                        ││
+││ Proof source  hero.json keeps the dashboard auditable                                                                                  ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+││                                                                                                                                        ││
+│╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│GPL-3.0  //  business license available  //  14 proof tasks                                                                               │
+│Contact  github.com/ploke  blog                                                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

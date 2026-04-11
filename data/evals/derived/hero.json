@@ -1,0 +1,25 @@
+{
+  "batch_id": "ripgrep-all",
+  "selected_model": "qwen/qwen3.6-plus",
+  "selected_provider": "alibaba",
+  "instances_total": 14,
+  "instances_attempted": 14,
+  "instances_succeeded": 8,
+  "instances_failed": 6,
+  "instance_results": [
+    { "task_id": "BurntSushi__ripgrep-2626", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-2610", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-2576", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-2488", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-2295", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-2209", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-1980", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-454", "status": "completed" },
+    { "task_id": "BurntSushi__ripgrep-1642", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" },
+    { "task_id": "BurntSushi__ripgrep-1367", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" },
+    { "task_id": "BurntSushi__ripgrep-1294", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" },
+    { "task_id": "BurntSushi__ripgrep-954", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" },
+    { "task_id": "BurntSushi__ripgrep-727", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" },
+    { "task_id": "BurntSushi__ripgrep-723", "status": "failed", "error": "timed out waiting for 'indexing_completed' after 300 seconds" }
+  ]
+}

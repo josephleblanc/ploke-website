@@ -1,0 +1,250 @@
+use std::cell::{Cell, RefCell};
+
+use ratatui::layout::Rect;
+use ratzilla::event::{KeyEvent, MouseEvent, MouseEventKind};
+
+use crate::site::graph::{self, PrototypeNodeId, UiNodeId};
+
+pub type ElementId = UiNodeId;
+
+impl ElementId {
+    pub const BODY: Self = Self::BodyNode(graph::BODY);
+    pub const HEADER: Self = Self::HeaderNode(graph::HEADER);
+    pub const FOOTER: Self = Self::FooterNode(graph::FOOTER);
+    pub const STUDIES: Self = Self::PrototypeNode(PrototypeNodeId::Studies);
+    pub const SESSION: Self = Self::PrototypeNode(PrototypeNodeId::Session);
+    pub const NAV_PRODUCT: Self = Self::HeaderButtonNode(graph::NAV_PRODUCT);
+    pub const NAV_DEMO: Self = Self::HeaderButtonNode(graph::NAV_DEMO);
+    pub const NAV_EVALS: Self = Self::HeaderButtonNode(graph::NAV_EVALS);
+    pub const NAV_GITHUB: Self = Self::HeaderButtonNode(graph::NAV_GITHUB);
+    pub const NAV_LICENSE: Self = Self::HeaderButtonNode(graph::NAV_LICENSE);
+    pub const NAV_CONTACT: Self = Self::HeaderButtonNode(graph::NAV_CONTACT);
+
+    pub const fn study_card(index: u8) -> Self {
+        Self::PrototypeNode(PrototypeNodeId::StudyCard(index))
+    }
+
+    pub fn label(self) -> &'static str {
+        self.path()
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Debug, Clone)]
+pub enum InputEvent {
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Wheel(WheelEvent),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WheelEvent {
+    pub x: u16,
+    pub y: u16,
+    pub delta_y: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct InteractiveRegion {
+    pub id: ElementId,
+    pub rect: Rect,
+    pub focusable: bool,
+    pub scrollable: bool,
+    pub primary: bool,
+}
+
+impl InteractiveRegion {
+    pub const fn new(id: ElementId, rect: Rect) -> Self {
+        Self {
+            id,
+            rect,
+            focusable: false,
+            scrollable: false,
+            primary: false,
+        }
+    }
+
+    pub const fn focusable(mut self) -> Self {
+        self.focusable = true;
+        self
+    }
+
+    pub const fn scrollable(mut self) -> Self {
+        self.scrollable = true;
+        self
+    }
+
+    pub const fn primary(mut self) -> Self {
+        self.primary = true;
+        self
+    }
+
+    pub fn contains(&self, x: u16, y: u16) -> bool {
+        x >= self.rect.x
+            && x < self.rect.x + self.rect.width
+            && y >= self.rect.y
+            && y < self.rect.y + self.rect.height
+    }
+}
+
+pub trait InputTarget {
+    fn collect_interactive_regions(&self, viewport: Rect, out: &mut Vec<InteractiveRegion>);
+    fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>);
+}
+
+#[derive(Default)]
+pub struct InputRouter {
+    viewport: Cell<Rect>,
+    hovered: Cell<Option<ElementId>>,
+    focused: Cell<Option<ElementId>>,
+    regions: RefCell<Vec<InteractiveRegion>>,
+}
+
+impl InputRouter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_viewport(&self, viewport: Rect) {
+        self.viewport.set(viewport);
+    }
+
+    pub fn handle_input(&self, target: &mut dyn InputTarget, event: InputEvent) {
+        let viewport = self.viewport.get();
+        if viewport.width == 0 || viewport.height == 0 {
+            return;
+        }
+
+        let mut regions = self.regions.borrow_mut();
+        regions.clear();
+        target.collect_interactive_regions(viewport, &mut regions);
+
+        match event {
+            InputEvent::Key(key_event) => {
+                let event_target = self.focused.get().or_else(|| primary_region(&regions));
+                target.handle_input(InputEvent::Key(key_event), event_target);
+            }
+            InputEvent::Mouse(mouse_event) => {
+                let (x, y) = terminal_position(viewport, mouse_event.x, mouse_event.y);
+                let hovered = region_at(&regions, x, y);
+                self.hovered.set(hovered);
+
+                // WebGl2Backend can handle browser-style text selection on its own. Keep router
+                // focus assignment conservative so future drag/selection gestures do not turn into
+                // accidental focus changes or click activations in prototypes.
+                if mouse_event.event == MouseEventKind::Pressed {
+                    if let Some(region) = hovered.and_then(|id| find_region(&regions, id)) {
+                        if region.focusable {
+                            self.focused.set(Some(region.id));
+                        }
+                    }
+                }
+
+                target.handle_input(
+                    InputEvent::Mouse(MouseEvent {
+                        x: u32::from(x),
+                        y: u32::from(y),
+                        ..mouse_event
+                    }),
+                    hovered,
+                );
+            }
+            InputEvent::Wheel(wheel_event) => {
+                let (x, y) =
+                    terminal_position(viewport, u32::from(wheel_event.x), u32::from(wheel_event.y));
+                let wheel_event = WheelEvent {
+                    x,
+                    y,
+                    ..wheel_event
+                };
+                let hovered = region_at(&regions, wheel_event.x, wheel_event.y)
+                    .and_then(|id| find_region(&regions, id))
+                    .filter(|region| region.scrollable)
+                    .map(|region| region.id);
+                let focused = self
+                    .focused
+                    .get()
+                    .and_then(|id| find_region(&regions, id))
+                    .filter(|region| region.scrollable)
+                    .map(|region| region.id);
+                let primary = primary_scroll_region(&regions);
+                let event_target = hovered.or(focused).or(primary);
+
+                if hovered.is_some() {
+                    self.hovered.set(hovered);
+                }
+
+                target.handle_input(InputEvent::Wheel(wheel_event), event_target);
+            }
+        }
+    }
+}
+
+fn region_at(regions: &[InteractiveRegion], x: u16, y: u16) -> Option<ElementId> {
+    regions
+        .iter()
+        .find(|region| region.contains(x, y))
+        .map(|region| region.id)
+}
+
+fn find_region(regions: &[InteractiveRegion], id: ElementId) -> Option<InteractiveRegion> {
+    regions.iter().find(|region| region.id == id).copied()
+}
+
+fn primary_region(regions: &[InteractiveRegion]) -> Option<ElementId> {
+    regions
+        .iter()
+        .find(|region| region.primary)
+        .map(|region| region.id)
+}
+
+fn primary_scroll_region(regions: &[InteractiveRegion]) -> Option<ElementId> {
+    regions
+        .iter()
+        .find(|region| region.primary && region.scrollable)
+        .map(|region| region.id)
+}
+
+fn terminal_position(viewport: Rect, raw_x: u32, raw_y: u32) -> (u16, u16) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        return browser_pixel_to_cell(viewport, raw_x, raw_y);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = viewport;
+        (
+            raw_x.min(u16::MAX as u32) as u16,
+            raw_y.min(u16::MAX as u32) as u16,
+        )
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_pixel_to_cell(viewport: Rect, raw_x: u32, raw_y: u32) -> (u16, u16) {
+    let Some(window) = web_sys::window() else {
+        return (0, 0);
+    };
+    let width_px = window
+        .inner_width()
+        .ok()
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0)
+        .max(1.0);
+    let height_px = window
+        .inner_height()
+        .ok()
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0)
+        .max(1.0);
+
+    let x = ((raw_x as f64 / width_px) * f64::from(viewport.width))
+        .floor()
+        .clamp(0.0, f64::from(viewport.width.saturating_sub(1))) as u16;
+    let y = ((raw_y as f64 / height_px) * f64::from(viewport.height))
+        .floor()
+        .clamp(0.0, f64::from(viewport.height.saturating_sub(1))) as u16;
+
+    (x, y)
+}

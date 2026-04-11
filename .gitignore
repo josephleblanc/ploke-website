@@ -1,0 +1,6 @@
+/target
+/dist
+/pkg
+/.trunk
+/temp.rs
+/web-projects
