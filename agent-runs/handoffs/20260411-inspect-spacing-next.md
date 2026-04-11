@@ -23,17 +23,25 @@ Committed history includes:
 8f6f5d8 Initial Ploke website prototype
 1314ac9 Add multi-surface terminal site spike
 fc2ad44 Document static atlas sizing path
+ce62463 Add static header font atlas proof
 ```
 
 Current uncommitted work at handoff:
 
-- `assets/font-atlases/hack-18.atlas`
-- `assets/font-atlases/README.md`
-- `src/site/font_atlas.rs`
-- `src/site/mod.rs`
+- `Cargo.toml`
+- `index.html`
 - `src/main.rs`
+- `docs/decisions/open-issues.md`
+- `docs/decisions/README.md`
+- `agent-runs/handoffs/20260411-inspect-spacing-next.md`
 
-This work should probably be committed next if the user wants a checkpoint.
+Current browser behavior: multi-surface resize no longer leaves a persistently squished canvas. It
+uses a debounce + hide + rebuild workaround. This is acceptable as a temporary unblocker, but it is
+now tracked as an open architecture issue in:
+
+```text
+docs/decisions/open-issues.md
+```
 
 ## Runtime URLs
 
@@ -116,6 +124,98 @@ Current behavior:
 - `SurfaceId::Footer` renders footer only.
 
 Default `/` still uses the original single-surface render path.
+
+## Multi-Surface Resize State
+
+The user observed that resizing the browser in multi-surface mode does not behave like a real terminal
+resize. Text appears squeezed/stretched instead of reflowing cleanly.
+
+Important browser target:
+
+```text
+http://localhost:8080/?multi_surface=1
+```
+
+Relevant current CSS in `index.html`:
+
+```css
+#ploke-header canvas,
+#ploke-body canvas,
+#ploke-footer canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+```
+
+Ratzilla/ratatui behavior confirmed from crates.io source:
+
+- `Terminal::draw_web` runs a continuous `requestAnimationFrame` loop.
+- `Terminal::draw` calls `autoresize()` before rendering the frame.
+- `WebGl2Backend::flush()` calls `check_canvas_resize()`.
+- `check_canvas_resize()` compares `canvas.client_width/client_height` with `canvas.width/height`.
+- If those differ, it sets the canvas backing size and calls `resize_canvas()`.
+
+Likely ordering problem:
+
+- ratatui computes the frame size before WebGl2Backend's `flush()` checks the canvas size.
+- in multi-surface mode, CSS grid/container size changes immediately while each WebGL canvas catches up independently.
+- this can show stretched canvas content, and in practice the user says it does not resize correctly.
+
+Attempted fix 1:
+
+- Added a shared `resize_generation` counter in `src/main.rs`.
+- Registered a `window.resize` listener.
+- On each surface's next frame after resize, called `terminal.backend_mut().flush()` before `terminal.draw(...)`.
+- Result: user said it still did not work.
+
+Attempted fix 2:
+
+- Changed the resize-generation path to explicitly query each surface container's `get_bounding_client_rect()`.
+- Found the child `<canvas>`, set `canvas.width` / `canvas.height` to the container dimensions, then called
+  `WebGl2Backend::resize_canvas()` before `terminal.draw(...)`.
+- Result: user said this was a step forward because refresh then showed the resized layout, but resizing itself blacked
+  the screen until refresh.
+
+Attempted fix 3:
+
+- After an actual canvas resize, called `terminal.clear()` to force ratatui to redraw the full buffer rather than only a diff.
+- Result: user said it still blacked the screen.
+
+Attempted fix 4:
+
+- Reverted direct canvas mutation.
+- Kept ratzilla's own `draw_web`/`flush()` resize path.
+- Added an early `html.has-multi-surface-pending` class so the multi-surface grid is visible before wasm creates canvases.
+- Result: page rendered, but resize still visibly squished the canvases.
+
+Attempted fix 5:
+
+- Rebuilt the three WebGL terminals after resize settles.
+- Old render loops stop via a `surface_epoch`.
+- Old canvases are hidden with `html.rebuilding-surfaces` during the resize debounce.
+- Surface mounts are cleared, then new terminals are created with explicit current container pixel sizes.
+- Result: user said this fixed the visible resize issue, but noted the workaround is not ideal.
+
+Follow-up inspector bug:
+
+- The first rebuild implementation registered `body_terminal.on_key_event(...)` every time surfaces were recreated.
+- Ratzilla registers document-level keydown listeners and forgets the closure, so each rebuild duplicated key handling.
+- Symptom: inspector padding changed by about 6 instead of 1 after several rebuilds.
+- Fix: register multi-surface keydown once during startup, outside the terminal rebuild path.
+- Regression test added: `multi_surface_restarts_do_not_register_persistent_listeners`.
+
+Current working-tree state:
+
+- `?multi_surface=1` uses the debounce + hide + rebuild workaround.
+- This is tracked as an open issue, not a final architecture decision.
+- Deeper options remain: one WebGL canvas, DOM/CSS header/footer plus WebGL body, or upstream/fork ratzilla/beamterm resize behavior.
+
+Known cleanup risk:
+
+- The rebuild workaround can leave old RAF and forgotten mouse/wheel closures resident until page unload.
+- Old RAF loops stop on epoch mismatch, and old mouse/wheel listeners are attached to removed surface nodes, so duplicate input dispatch should not recur.
+- Treat this as lifecycle cleanup debt if multi-surface mode becomes permanent.
 
 ## Static Atlas State
 
@@ -355,17 +455,20 @@ Important limitation:
 
 ## Verification Status
 
-Passed after the Hack 18 atlas proof:
+Passed after the Hack 18 atlas proof and current resize workaround:
 
 ```sh
 cargo fmt --all
 cargo check
 cargo check --target wasm32-unknown-unknown
-cargo test
+cargo test multi_surface_restarts_do_not_register_persistent_listeners
+env -u NO_COLOR trunk build
 cargo run -- snapshot surface header 100 6
 ```
 
-`cargo test` currently has 9 passing tests, including:
+The targeted regression test confirms multi-surface restarts do not register persistent listeners again.
+
+`cargo test` previously had 9 passing tests, including:
 
 ```text
 site::font_atlas::tests::hack_18_atlas_deserializes_with_runtime_beamterm_data
@@ -373,7 +476,10 @@ site::font_atlas::tests::hack_18_atlas_deserializes_with_runtime_beamterm_data
 
 ## Immediate Next Step
 
-Format the top bar/header.
+Return to formatting the top bar/header.
+
+The header/font-atlas direction is visually promising. Multi-surface resize is temporarily unblocked
+with a rebuild workaround and documented as an open issue.
 
 Recommended first pass:
 

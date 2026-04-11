@@ -1,6 +1,8 @@
 mod site;
 mod ui;
 
+#[cfg(target_arch = "wasm32")]
+use std::cell::Cell;
 use std::{cell::RefCell, env, io, rc::Rc, time::Duration};
 
 use ratatui::Terminal;
@@ -18,7 +20,7 @@ use ui::prototypes::prototype_by_name;
 use ui::snapshot::{parse_frame_list, parse_u16_arg};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{
-    wasm_bindgen::{prelude::Closure, JsCast},
+    wasm_bindgen::{prelude::Closure, JsCast, JsValue},
     AddEventListenerOptions, MouseEvent as WebMouseEvent, WheelEvent as WebWheelEvent,
 };
 
@@ -138,23 +140,11 @@ fn run_multi_surface_site() -> io::Result<()> {
     let header_router = Rc::new(InputRouter::new());
     let body_router = Rc::new(InputRouter::new());
     let footer_router = Rc::new(InputRouter::new());
+    let surface_epoch = Rc::new(Cell::new(1_u32));
+    let mut lifecycle = MultiSurfaceLifecycle::default();
 
-    let header_terminal = surface_terminal(SurfaceId::Header)?;
-    let body_terminal = surface_terminal(SurfaceId::Body)?;
-    let footer_terminal = surface_terminal(SurfaceId::Footer)?;
-
-    let key_site = Rc::clone(&site);
-    let key_router = Rc::clone(&body_router);
-    body_terminal.on_key_event(move |key_event| {
-        let viewport = key_router.viewport();
-        let mut site = key_site.borrow_mut();
-        let mut target = SiteSurfaceTarget {
-            site: &mut site,
-            surface: SurfaceId::Body,
-        };
-        key_router.handle_input_in_cells(&mut target, viewport, InputEvent::Key(key_event));
-    });
-
+    lifecycle.register_persistent_listeners();
+    register_multi_surface_key_events(Rc::clone(&body_router), Rc::clone(&site))?;
     register_surface_mouse_events(
         SurfaceId::Header,
         Rc::clone(&header_router),
@@ -183,25 +173,71 @@ fn run_multi_surface_site() -> io::Result<()> {
         .map(|perf| perf.now())
         .unwrap_or(0.0);
 
+    start_multi_surface_terminals(
+        &mut lifecycle,
+        Rc::clone(&surface_epoch),
+        Rc::clone(&header_router),
+        Rc::clone(&body_router),
+        Rc::clone(&footer_router),
+        Rc::clone(&site),
+        started_at_ms,
+    )?;
+    register_surface_rebuild_on_resize(
+        Rc::new(RefCell::new(lifecycle)),
+        surface_epoch,
+        header_router,
+        body_router,
+        footer_router,
+        site,
+        started_at_ms,
+    )?;
+
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn start_multi_surface_terminals(
+    lifecycle: &mut MultiSurfaceLifecycle,
+    surface_epoch: Rc<Cell<u32>>,
+    header_router: Rc<InputRouter>,
+    body_router: Rc<InputRouter>,
+    footer_router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+    started_at_ms: f64,
+) -> io::Result<()> {
+    record_multi_surface_start(lifecycle);
+    clear_surface_mounts()?;
+
+    let header_terminal = surface_terminal(SurfaceId::Header)?;
+    let body_terminal = surface_terminal(SurfaceId::Body)?;
+    let footer_terminal = surface_terminal(SurfaceId::Footer)?;
+    let epoch = surface_epoch.get();
+
     draw_surface(
         header_terminal,
         SurfaceId::Header,
-        Rc::clone(&header_router),
+        header_router,
         Rc::clone(&site),
+        Rc::clone(&surface_epoch),
+        epoch,
         started_at_ms,
     );
     draw_surface(
         body_terminal,
         SurfaceId::Body,
-        Rc::clone(&body_router),
+        body_router,
         Rc::clone(&site),
+        Rc::clone(&surface_epoch),
+        epoch,
         started_at_ms,
     );
     draw_surface(
         footer_terminal,
         SurfaceId::Footer,
-        Rc::clone(&footer_router),
-        Rc::clone(&site),
+        footer_router,
+        site,
+        surface_epoch,
+        epoch,
         started_at_ms,
     );
 
@@ -209,8 +245,35 @@ fn run_multi_surface_site() -> io::Result<()> {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn register_multi_surface_key_events(
+    router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+) -> io::Result<()> {
+    let window = ratzilla::web_sys::window()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "window unavailable"))?;
+    let document = window
+        .document()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "document unavailable"))?;
+    let closure = Closure::<dyn FnMut(_)>::new(move |event: web_sys::KeyboardEvent| {
+        let viewport = router.viewport();
+        let mut site = site.borrow_mut();
+        let mut target = SiteSurfaceTarget {
+            site: &mut site,
+            surface: SurfaceId::Body,
+        };
+        router.handle_input_in_cells(&mut target, viewport, InputEvent::Key(event.into()));
+    });
+
+    document
+        .add_event_listener_with_callback("keydown", closure.as_ref().unchecked_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register keydown"))?;
+    closure.forget();
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
 fn surface_terminal(surface: SurfaceId) -> io::Result<Terminal<WebGl2Backend>> {
-    let mut options = webgl_options(Some(surface.grid_id()));
+    let mut options = webgl_options(Some(surface.grid_id())).size(surface_pixel_size(surface)?);
     if matches!(surface, SurfaceId::Header) {
         options = options.font_atlas(site::font_atlas::hack_18());
     }
@@ -225,20 +288,205 @@ fn draw_surface(
     surface: SurfaceId,
     router: Rc<InputRouter>,
     site: Rc<RefCell<site::SiteApp>>,
+    surface_epoch: Rc<Cell<u32>>,
+    epoch: u32,
     started_at_ms: f64,
 ) {
-    terminal.draw_web(move |frame| {
-        router.set_viewport(frame.area());
-        let elapsed = {
-            let now_ms = ratzilla::web_sys::window()
-                .and_then(|window| window.performance())
-                .map(|perf| perf.now())
-                .unwrap_or(started_at_ms);
-            Duration::from_secs_f64(((now_ms - started_at_ms).max(0.0)) / 1000.0)
-        };
+    let mut terminal = terminal;
+    let callback = Rc::new(RefCell::new(None));
+    *callback.borrow_mut() = Some(Closure::wrap(Box::new({
+        let cb = Rc::clone(&callback);
+        move || {
+            if surface_epoch.get() != epoch {
+                return;
+            }
 
-        site.borrow_mut().render_surface(surface, frame, elapsed);
+            if let Err(error) = terminal.draw(|frame| {
+                router.set_viewport(frame.area());
+                site.borrow_mut()
+                    .render_surface(surface, frame, elapsed_since(started_at_ms));
+            }) {
+                log_surface_error(surface, "draw", &error);
+            }
+
+            request_animation_frame(cb.borrow().as_ref().unwrap());
+        }
+    }) as Box<dyn FnMut()>));
+    request_animation_frame(callback.borrow().as_ref().unwrap());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn register_surface_rebuild_on_resize(
+    lifecycle: Rc<RefCell<MultiSurfaceLifecycle>>,
+    surface_epoch: Rc<Cell<u32>>,
+    header_router: Rc<InputRouter>,
+    body_router: Rc<InputRouter>,
+    footer_router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+    started_at_ms: f64,
+) -> io::Result<()> {
+    let window = ratzilla::web_sys::window()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "window unavailable"))?;
+    let pending_timeout = Rc::new(Cell::new(None::<i32>));
+    let resize_window = window.clone();
+    let closure = Closure::<dyn FnMut()>::new(move || {
+        set_document_class("rebuilding-surfaces", true);
+        if let Some(timeout) = pending_timeout.take() {
+            resize_window.clear_timeout_with_handle(timeout);
+        }
+
+        let timeout_epoch = Rc::clone(&surface_epoch);
+        let timeout_header_router = Rc::clone(&header_router);
+        let timeout_body_router = Rc::clone(&body_router);
+        let timeout_footer_router = Rc::clone(&footer_router);
+        let timeout_site = Rc::clone(&site);
+        let timeout_lifecycle = Rc::clone(&lifecycle);
+        let fallback_epoch = Rc::clone(&surface_epoch);
+        let fallback_lifecycle = Rc::clone(&lifecycle);
+        let timeout_closure = Closure::<dyn FnMut()>::once(move || {
+            timeout_epoch.set(timeout_epoch.get().wrapping_add(1));
+            if let Err(error) = start_multi_surface_terminals(
+                &mut timeout_lifecycle.borrow_mut(),
+                Rc::clone(&timeout_epoch),
+                timeout_header_router,
+                timeout_body_router,
+                timeout_footer_router,
+                timeout_site,
+                started_at_ms,
+            ) {
+                log_rebuild_error(&error);
+            }
+            set_document_class("rebuilding-surfaces", false);
+        });
+
+        match resize_window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            timeout_closure.as_ref().unchecked_ref(),
+            180,
+        ) {
+            Ok(timeout) => {
+                pending_timeout.set(Some(timeout));
+                timeout_closure.forget();
+            }
+            Err(_) => {
+                fallback_epoch.set(fallback_epoch.get().wrapping_add(1));
+                if let Err(error) = start_multi_surface_terminals(
+                    &mut fallback_lifecycle.borrow_mut(),
+                    Rc::clone(&fallback_epoch),
+                    Rc::clone(&header_router),
+                    Rc::clone(&body_router),
+                    Rc::clone(&footer_router),
+                    Rc::clone(&site),
+                    started_at_ms,
+                ) {
+                    log_rebuild_error(&error);
+                }
+                set_document_class("rebuilding-surfaces", false);
+            }
+        }
     });
+
+    window
+        .add_event_listener_with_callback("resize", closure.as_ref().unchecked_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register resize rebuild"))?;
+    closure.forget();
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn clear_surface_mounts() -> io::Result<()> {
+    for surface in [SurfaceId::Header, SurfaceId::Body, SurfaceId::Footer] {
+        surface_element(surface)?.set_inner_html("");
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn surface_pixel_size(surface: SurfaceId) -> io::Result<(u32, u32)> {
+    let element = surface_element(surface)?;
+    let rect = element.get_bounding_client_rect();
+    let width = rect.width().max(1.0).round().min(f64::from(u32::MAX)) as u32;
+    let height = rect.height().max(1.0).round().min(f64::from(u32::MAX)) as u32;
+    Ok((width, height))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn elapsed_since(started_at_ms: f64) -> Duration {
+    let now_ms = ratzilla::web_sys::window()
+        .and_then(|window| window.performance())
+        .map(|perf| perf.now())
+        .unwrap_or(started_at_ms);
+    Duration::from_secs_f64(((now_ms - started_at_ms).max(0.0)) / 1000.0)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn request_animation_frame(callback: &Closure<dyn FnMut()>) {
+    let Some(window) = ratzilla::web_sys::window() else {
+        return;
+    };
+    let _ = window.request_animation_frame(callback.as_ref().unchecked_ref());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn log_surface_error(surface: SurfaceId, phase: &str, error: &io::Error) {
+    web_sys::console::error_1(&JsValue::from_str(&format!(
+        "multi-surface {surface:?} {phase} error: {error}"
+    )));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn log_rebuild_error(error: &io::Error) {
+    web_sys::console::error_1(&JsValue::from_str(&format!(
+        "multi-surface rebuild error: {error}"
+    )));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_document_class(class_name: &str, enabled: bool) {
+    let Some(document) = ratzilla::web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(root) = document.document_element() else {
+        return;
+    };
+
+    let current = root.get_attribute("class").unwrap_or_default();
+    let has_class = current.split_whitespace().any(|name| name == class_name);
+    let next = match (enabled, has_class) {
+        (true, false) if current.is_empty() => class_name.to_string(),
+        (true, false) => format!("{current} {class_name}"),
+        (false, true) => current
+            .split_whitespace()
+            .filter(|name| *name != class_name)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return,
+    };
+    let _ = root.set_attribute("class", &next);
+}
+
+#[derive(Debug, Default)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+struct MultiSurfaceLifecycle {
+    persistent_listener_registrations: u32,
+    surface_starts: u32,
+}
+
+impl MultiSurfaceLifecycle {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    fn register_persistent_listeners(&mut self) {
+        self.persistent_listener_registrations =
+            self.persistent_listener_registrations.saturating_add(1);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    fn start_surfaces(&mut self) {
+        self.surface_starts = self.surface_starts.saturating_add(1);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn record_multi_surface_start(lifecycle: &mut MultiSurfaceLifecycle) {
+    lifecycle.start_surfaces();
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -874,5 +1122,18 @@ mod tests {
             parse_browser_prototype_name("", "#prototype=dashboard_hero_v1"),
             Some("dashboard_hero_v1".to_owned())
         );
+    }
+
+    #[test]
+    fn multi_surface_restarts_do_not_register_persistent_listeners() {
+        let mut lifecycle = MultiSurfaceLifecycle::default();
+
+        lifecycle.register_persistent_listeners();
+        record_multi_surface_start(&mut lifecycle);
+        record_multi_surface_start(&mut lifecycle);
+        record_multi_surface_start(&mut lifecycle);
+
+        assert_eq!(lifecycle.persistent_listener_registrations, 1);
+        assert_eq!(lifecycle.surface_starts, 3);
     }
 }

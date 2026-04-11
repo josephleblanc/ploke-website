@@ -35,10 +35,12 @@
       #ploke-site {
         display: none;
       }
+      html.has-multi-surface-pending body,
       body.has-multi-surface {
         display: block;
         overflow: hidden;
       }
+      html.has-multi-surface-pending #ploke-site,
       body.has-multi-surface #ploke-site {
         width: 100vw;
         height: 100vh;
@@ -58,6 +60,11 @@
         width: 100%;
         height: 100%;
         display: block;
+      }
+      html.rebuilding-surfaces #ploke-header canvas,
+      html.rebuilding-surfaces #ploke-body canvas,
+      html.rebuilding-surfaces #ploke-footer canvas {
+        visibility: hidden;
       }
       pre {
         font-family: "Fira Code", monospace;
@@ -152,8 +159,10 @@
           });
         }
         if (wantsMultiSurface) {
+          document.documentElement.classList.add("has-multi-surface-pending");
           window.addEventListener("DOMContentLoaded", () => {
             document.body.classList.add("has-multi-surface");
+            document.documentElement.classList.remove("has-multi-surface-pending");
           });
         }
       })();
