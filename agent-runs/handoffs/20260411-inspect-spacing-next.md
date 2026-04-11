@@ -1,52 +1,61 @@
-# Handoff: Static Atlas Sizing Next
+# Handoff: Top Bar Formatting And Content Next
 
 Date: `2026-04-11`
 
 ## Current Objective
 
-Continue the production-site architecture path. The spacing inspector is implemented, and the first multi-surface terminal spike is now in place behind a query flag.
+Continue the production-site architecture path for the Ploke website.
 
-The user wants the site to stay terminal-native, but header/footer/nav text may need a different perceived scale than the main body. We chose the “multiple terminal surfaces” direction:
+The project has moved away from broad throwaway hero prototypes for now. The current production path is:
 
-- header terminal surface
-- body terminal surface
-- footer terminal surface
+- one terminal-native website
+- optional multi-surface browser mode for independent header/body/footer terminal canvases
+- spacing inspector retained for tuning
+- static font atlas proof completed for header text scale
 
-This keeps each surface internally uniform while allowing different cell metrics later.
-
-The immediate next topic is static font atlas generation for different text scales while staying on the stable crates.io `ratzilla = "0.3.0"` dependency.
+The next pass should focus on formatting the top bar/header, then filling out actual page content.
 
 ## Git State
 
-Initial commit already exists:
+Committed history includes:
 
 ```text
 8f6f5d8 Initial Ploke website prototype
-```
-
-Current committed history includes:
-
-```text
 1314ac9 Add multi-surface terminal site spike
+fc2ad44 Document static atlas sizing path
 ```
 
-This handoff is being updated before committing the static-atlas investigation notes.
+Current uncommitted work at handoff:
 
-## Runtime State
+- `assets/font-atlases/hack-18.atlas`
+- `assets/font-atlases/README.md`
+- `src/site/font_atlas.rs`
+- `src/site/mod.rs`
+- `src/main.rs`
 
-Default production site remains:
+This work should probably be committed next if the user wants a checkpoint.
+
+## Runtime URLs
+
+Default production site:
 
 ```text
 http://localhost:8080/
 ```
 
-Multi-surface production spike:
+Multi-surface production site with the larger Hack 18 header atlas:
 
 ```text
 http://localhost:8080/?multi_surface=1
 ```
 
-Prototype index remains explicit:
+Multi-surface plus backend performance marks:
+
+```text
+http://localhost:8080/?multi_surface=1&perf=1
+```
+
+Prototype index:
 
 ```text
 http://localhost:8080/?index=1
@@ -59,20 +68,32 @@ http://localhost:8080/?prototype=page_sections_v1
 http://localhost:8080/?prototype=bar_chart_studies_v1
 ```
 
-Browser validation result from user:
+## User Visual Feedback
 
-- `/?multi_surface=1` looks basically the same as `/`.
-- The main visual difference is the removed enclosing outer box around header/body/footer.
-- User likes the no-outer-box layout.
-- Inspector appears in the top-right of the center/body surface, which is acceptable.
+The user viewed the Hack 18 header atlas in multi-surface mode and said:
 
-## Multi-Surface Implementation
+```text
+It's funny, the difference is subtle but at the same time profound.
+```
 
-New file:
+Interpretation: the multi-surface/font-atlas direction is worth keeping. The visual change is not loud, but it gives the header a separate typographic role while staying inside the terminal model.
 
+## Multi-Surface State
+
+`?multi_surface=1` creates three independent WebGL terminal surfaces:
+
+- `#ploke-header`
+- `#ploke-body`
+- `#ploke-footer`
+
+Implementation files:
+
+- `index.html`
+- `src/main.rs`
 - `src/site/surface.rs`
+- `src/site/app.rs`
 
-Defines:
+`src/site/surface.rs` defines:
 
 ```rust
 pub enum SurfaceId {
@@ -82,83 +103,168 @@ pub enum SurfaceId {
 }
 ```
 
-DOM mounts were added in `index.html`:
-
-- `#ploke-header`
-- `#ploke-body`
-- `#ploke-footer`
-
-The query flag `?multi_surface=1` adds `body.has-multi-surface`, which switches the page to a three-row CSS grid:
-
-- header: `80px`
-- body: `minmax(0, 1fr)`
-- footer: `40px`
-
-Current multi-surface mode still uses the same WebGL font atlas for all three surfaces. This proves the architecture split only. It does not yet prove different cell metrics.
-
-The missing enclosing page-wide border in multi-surface mode is expected because there is no longer one terminal buffer spanning header/body/footer.
-
-## Render Path
-
-`src/site/app.rs` now has:
+`src/site/app.rs` exposes:
 
 ```rust
 pub fn render_surface(&mut self, surface: SurfaceId, frame: &mut Frame, elapsed: Duration)
 ```
 
-Behavior:
+Current behavior:
 
 - `SurfaceId::Header` renders header nav only.
-- `SurfaceId::Body` renders the home page body and inspector.
+- `SurfaceId::Body` renders page body and inspector.
 - `SurfaceId::Footer` renders footer only.
 
-The existing single-surface `SiteApp::render(...)` remains intact for default runtime and snapshots.
+Default `/` still uses the original single-surface render path.
 
-## Multi-Surface Startup
+## Static Atlas State
 
-Implemented in `src/main.rs`.
+Stay on crates.io:
 
-When running in WASM and `?multi_surface=1` is present, startup uses:
+```toml
+ratzilla = "0.3.0"
+```
 
-- one `Terminal<WebGl2Backend>` for `#ploke-header`
-- one `Terminal<WebGl2Backend>` for `#ploke-body`
-- one `Terminal<WebGl2Backend>` for `#ploke-footer`
+Do not switch to `web-projects/ratzilla` unless the user explicitly chooses unreleased/local API. The local checkout exposes newer dynamic atlas APIs, but crates.io `ratzilla 0.3.0` does not.
 
-Each terminal owns its own `draw_web` loop. This is acceptable for the spike. If it becomes costly later, consider a custom scheduler, but do not optimize prematurely.
+`ratzilla 0.3.0` depends on:
 
-The user wants performance metrics for multiple draw surfaces before committing fully to this direction. `ratzilla 0.3.0` has `WebGl2BackendOptions::measure_performance(true)`, which records browser Performance API measures for backend phases such as:
+```text
+beamterm-renderer = 0.10.0
+beamterm-data = 0.10.0
+```
+
+The compatible static atlas format uses header/version bytes:
+
+```text
+ba b1 f0 a7 03
+```
+
+Generated asset:
+
+```text
+assets/font-atlases/hack-18.atlas
+```
+
+Metadata from generation:
+
+```text
+Font family: Hack
+Font size: 18.270
+Texture size: 13x672x163
+Cell size: 13x21
+Total glyph count: 4636
+```
+
+The default embedded atlas metadata for comparison was:
+
+```text
+font_name=Hack
+font_size=14.94
+cell_size=(11, 18)
+texture_dimensions=(11, 576, 163)
+glyphs=4636
+```
+
+Loader:
+
+- `src/site/font_atlas.rs`
+
+It includes:
+
+```rust
+pub fn hack_18() -> ratzilla::backend::webgl2::FontAtlasData
+```
+
+and a test confirming it deserializes with the runtime `beamterm-data 0.10.0`.
+
+The header surface in multi-surface mode is currently the only place using `hack_18`.
+
+## Atlas Generation Notes
+
+The matching generator was sourced from:
+
+```text
+https://github.com/junkdog/beamterm.git
+tag: beamterm-v0.10.0
+```
+
+Temporary checkout used during the run:
+
+```text
+/tmp/beamterm-v0.10.0
+```
+
+Hack TTFs are in:
+
+```text
+web-projects/Hack/build/ttf/Hack-Regular.ttf
+web-projects/Hack/build/ttf/Hack-Bold.ttf
+web-projects/Hack/build/ttf/Hack-Italic.ttf
+web-projects/Hack/build/ttf/Hack-BoldItalic.ttf
+```
+
+The v0.10 generator only sees system fonts via fontconfig. A temporary fontconfig file pointed it at the local Hack directory:
+
+```text
+/tmp/ploke-hack-fonts.conf
+```
+
+Content:
+
+```xml
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/home/brasides/code/ploke-dev/web-projects/Hack/build/ttf</dir>
+</fontconfig>
+```
+
+Generation command is documented in:
+
+```text
+assets/font-atlases/README.md
+```
+
+Important caveat:
+
+- `Noto Color Emoji` was not available in the current environment.
+- The proof atlas used `--emoji-font Hack`.
+- Revisit emoji/Nerd Font support later only if the visual language needs those glyphs.
+
+## Performance Flag
+
+`src/main.rs` now supports:
+
+```text
+?perf=1
+```
+
+When present in WASM browser mode, `webgl_options` enables:
+
+```rust
+WebGl2BackendOptions::measure_performance(true)
+```
+
+Use browser Performance API to inspect backend marks/measures. Expected names include:
 
 - `sync-terminal-buffer`
 - `webgl-render`
 
-A reasonable next implementation is a query flag such as `?perf=1` that enables `measure_performance(true)` for the default and multi-surface paths without changing normal behavior.
+Possible console helper:
 
-## Input Routing
-
-`src/ui/input.rs` now supports surface-local coordinate modes:
-
-- browser-window pixel mapping for old single-surface mode
-- local-cell mapping
-- local-pixel mapping for multi-surface browser events
-
-New public methods:
-
-```rust
-InputRouter::viewport()
-InputRouter::handle_input_in_cells(...)
-InputRouter::handle_input_in_pixels(...)
+```js
+const avg = (name) => {
+  const xs = performance.getEntriesByName(name).slice(-300);
+  return xs.reduce((s, e) => s + e.duration, 0) / Math.max(xs.length, 1);
+};
+avg("webgl-render");
+avg("sync-terminal-buffer");
 ```
-
-The multi-surface WASM path registers mouse and wheel events per DOM surface and maps browser coordinates through each surface element's `get_bounding_client_rect()`.
-
-Important performance note:
-
-- Mouse event conversion avoids cloning the `web_sys::MouseEvent`.
-- Keep this path allocation-conscious.
 
 ## Inspector State
 
-Spacing inspector behavior remains:
+Spacing inspector behavior:
 
 - click inspectable element
 - `]` or down arrow: next property
@@ -174,11 +280,11 @@ Inspectable production elements:
 - header chrome
 - footer chrome
 
-In multi-surface mode, the inspector currently renders in the body surface, not as a cross-surface overlay. That is probably acceptable for now, but may need UX reconsideration.
+In multi-surface mode the inspector renders in the body surface. This is acceptable for now.
 
-## Shared Spacing Model
+## Spacing Model
 
-The shared spacing model is still in:
+Shared spacing model:
 
 - `src/site/spacing.rs`
 
@@ -199,84 +305,7 @@ Current exposed fields:
 - header chrome: `height`
 - footer chrome: `height`
 
-The likely next layout/editor work is still sizing, but the user shifted immediate attention toward text scale and multi-surface terminals.
-
-## Font Atlas Findings
-
-Stay on crates.io `ratzilla = "0.3.0"` for now. The user is wary of unreleased/local dependency behavior, and that is the correct near-term production posture.
-
-Confirmed with `cargo search` on `2026-04-11`:
-
-```text
-ratzilla = "0.3.0"
-```
-
-`ratzilla 0.3.0` depends on:
-
-```text
-beamterm-renderer = "0.10.0"
-beamterm-data = "0.10.0"
-```
-
-The crates.io `ratzilla 0.3.0` WebGL backend exposes only:
-
-```rust
-WebGl2BackendOptions::font_atlas(FontAtlasData)
-```
-
-It does not expose dynamic font atlas support.
-
-The local `web-projects/ratzilla` checkout has newer/unreleased API despite also declaring `version = "0.3.0"`:
-
-```rust
-FontAtlasConfig::Dynamic(Vec<String>, f32)
-WebGl2BackendOptions::font_atlas_config(...)
-```
-
-Do not switch to that local ratzilla unless the user explicitly decides to depend on unreleased/forked behavior.
-
-Adding `beamterm-renderer` directly as a dependency does not configure ratzilla's internal backend. `WebGl2Backend` owns a private Beamterm terminal internally, so a newer direct `beamterm-renderer` dependency would only add a second renderer version unless we bypass or patch ratzilla.
-
-The stable near-term path is static atlas files:
-
-1. Generate `.atlas` files compatible with `beamterm-data 0.10.0`.
-2. Commit selected generated files under something like `assets/font-atlases/`.
-3. Load them with `FontAtlasData::from_binary(include_bytes!(...))`.
-4. Pass them into `WebGl2BackendOptions::font_atlas(...)` per surface.
-
-Current embedded default atlas metadata was checked with a temporary offline helper:
-
-```text
-font_name=Hack
-font_size=14.94
-cell_size=(11, 18)
-texture_dimensions=(11, 576, 163)
-glyphs=4636
-```
-
-So the current font is `Hack`. The user has downloaded/cloned the Hack font repo into `web-projects`.
-
-The user is interested in generating several one-off static atlas binaries for size exploration, then keeping only the ones that survive design selection. Likely first candidates:
-
-```text
-assets/font-atlases/hack-14.atlas
-assets/font-atlases/hack-16.atlas
-assets/font-atlases/hack-18.atlas
-assets/font-atlases/hack-22.atlas
-```
-
-Possibly later:
-
-```text
-assets/font-atlases/hack-nerd-16.atlas
-assets/font-atlases/hack-nerd-20.atlas
-```
-
-Nerd Fonts are viable conceptually and could give richer terminal-native glyph options, but atlas size will grow with glyph coverage and number of sizes. Do not generate a full matrix before proving one custom atlas loads in crates.io ratzilla.
-
-Generator tooling should be treated as dev/build tooling, not runtime site code. The final production WASM only needs the committed `.atlas` assets. Avoid `build.rs` for now; atlas generation is asset production and should not run on every build.
-
-If adding generator tooling, document that it is temporary/prototyping-only and can be removed after final atlas binaries are committed.
+The next header formatting pass should probably use this inspector/spacing system rather than hardcoding every nudge.
 
 ## Typed Id / Graph Direction
 
@@ -291,7 +320,7 @@ Relevant files:
 - `src/site/graph.rs`
 - `src/site/components/header_nav.rs`
 
-Existing useful local relation:
+Existing local relation:
 
 ```rust
 Controls<HeaderButtonId, SectionId>
@@ -319,11 +348,14 @@ cargo run -- snapshot surface body 100 30
 cargo run -- snapshot surface footer 100 4
 ```
 
-These render surface-specific snapshots using the test backend. They do not prove browser canvas sizing, but they do prove the surface render paths.
+Important limitation:
+
+- Shell snapshots use the test backend, so they do not show WebGL atlas/font-size differences.
+- Use the browser for visual checks of font atlas changes.
 
 ## Verification Status
 
-Recently passed warning-free:
+Passed after the Hack 18 atlas proof:
 
 ```sh
 cargo fmt --all
@@ -331,48 +363,43 @@ cargo check
 cargo check --target wasm32-unknown-unknown
 cargo test
 cargo run -- snapshot surface header 100 6
-cargo run -- snapshot surface body 100 30
-cargo run -- snapshot surface footer 100 4
 ```
 
-## Likely Next Step
-
-Find a compatible static atlas generation workflow for `beamterm-data 0.10.0`:
-
-1. Locate the Hack `.ttf` files in `web-projects`.
-2. Determine whether `beamterm-atlas` is published/installable at a version compatible with `beamterm-data 0.10.0`.
-3. If available, generate one test atlas first, probably Hack at `18px`.
-4. Add an `assets/font-atlases/` directory.
-5. Wire the test atlas only to `SurfaceId::Header` in `?multi_surface=1`.
-6. Run `cargo check`, `cargo check --target wasm32-unknown-unknown`, and a browser visual check.
-7. Only then generate multiple sizes.
-
-Do not use arbitrary latest `beamterm-atlas` unless it is confirmed compatible with the atlas version expected by `beamterm-data 0.10.0`; the deserializer checks atlas version and will reject incompatible binaries.
-
-## Future Persistence Direction
-
-The user likes TOML.
-
-Expected eventual model:
+`cargo test` currently has 9 passing tests, including:
 
 ```text
-Rust defaults
-+ committed design/site.toml
-+ local dev/browser overrides
-= current editable site state
+site::font_atlas::tests::hack_18_atlas_deserializes_with_runtime_beamterm_data
 ```
 
-Use `OnceLock`/`OnceCell` only for immutable parsed defaults. Live editable values should remain normal mutable state owned by `SiteApp` or its components.
+## Immediate Next Step
 
-Do not auto-edit Rust source from the inspector. Start with serializable design state and later promote stable values into Rust constants if useful.
+Format the top bar/header.
+
+Recommended first pass:
+
+1. Use `http://localhost:8080/?multi_surface=1` as the primary visual target.
+2. Tune header height, nav button spacing, and left/right alignment.
+3. Decide whether the top bar should include a product mark such as `PLOKE` separate from nav items.
+4. Keep it restrained: avoid flashing, random ASCII art, fake dashboard language, or busy status noise.
+5. Use the spacing inspector where possible, then move stable values into defaults.
+
+After the top bar feels right, start replacing placeholder page-section content with real copy:
+
+- hero landing
+- product demo
+- explanation
+- evals/proof
+- call to action
+- more info/contact/license
 
 ## Workflow Rules
 
 - Use `apply_patch` for manual edits.
-- Use shell snapshots to verify visual behavior.
+- Use shell snapshots to verify structural layout.
+- Use browser checks for WebGL atlas and multi-surface visual differences.
 - When reviewing UI snapshots, capture output with `tee` into a relevant run/review directory and cite the saved file path.
-- Keep the production path focused; do not restart broad hero prototype generation.
-- The user is sensitive to overbuilt/global abstractions. Keep abstractions local, type-safe, and useful.
-- Avoid central giant `match` routing tables when a component-local implementation is clearer.
+- Keep the production path focused; do not restart broad hero prototype generation unless the user asks.
+- Avoid overbuilt/global abstractions.
+- Keep abstractions local, type-safe, and useful.
 - Use borrowed/static labels and stack values where possible.
 - Avoid per-event heap allocation in shared input/render infrastructure unless there is a clear reason.

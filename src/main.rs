@@ -96,6 +96,13 @@ fn webgl_options(grid_id: Option<&str>) -> WebGl2BackendOptions {
         .enable_hyperlinks()
         .enable_mouse_selection_with_mode(SelectionMode::Linear);
 
+    #[cfg(target_arch = "wasm32")]
+    let options = if current_browser_perf() {
+        options.measure_performance(true)
+    } else {
+        options
+    };
+
     if let Some(grid_id) = grid_id {
         options.grid_id(grid_id)
     } else {
@@ -112,6 +119,17 @@ fn current_browser_multi_surface() -> bool {
     let search = location.search().ok().unwrap_or_default();
     let hash = location.hash().ok().unwrap_or_default();
     parse_search_param(&search, "multi_surface").is_some() || hash.contains("multi_surface")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn current_browser_perf() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let location = window.location();
+    let search = location.search().ok().unwrap_or_default();
+    let hash = location.hash().ok().unwrap_or_default();
+    parse_search_param(&search, "perf").is_some() || hash.contains("perf")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -192,7 +210,12 @@ fn run_multi_surface_site() -> io::Result<()> {
 
 #[cfg(target_arch = "wasm32")]
 fn surface_terminal(surface: SurfaceId) -> io::Result<Terminal<WebGl2Backend>> {
-    let backend = WebGl2Backend::new_with_options(webgl_options(Some(surface.grid_id())))?;
+    let mut options = webgl_options(Some(surface.grid_id()));
+    if matches!(surface, SurfaceId::Header) {
+        options = options.font_atlas(site::font_atlas::hack_18());
+    }
+
+    let backend = WebGl2Backend::new_with_options(options)?;
     Terminal::new(backend)
 }
 
