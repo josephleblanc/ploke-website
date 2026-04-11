@@ -24,4 +24,5 @@ Current snapshot commands:
 - `cargo run -- snapshot full <width> <height>`
 - `cargo run -- snapshot inspect <width> <height> <target> [property-index]`
 - `cargo run -- snapshot pane <width> <height> <pane-id>`
+- `cargo run -- snapshot surface <header|body|footer> <width> <height>`
 - `cargo run -- snapshot anim <width> <height> <pane-id> <ms,ms,ms>`

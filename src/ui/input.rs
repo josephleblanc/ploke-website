@@ -109,8 +109,55 @@ impl InputRouter {
         self.viewport.set(viewport);
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn viewport(&self) -> Rect {
+        self.viewport.get()
+    }
+
     pub fn handle_input(&self, target: &mut dyn InputTarget, event: InputEvent) {
         let viewport = self.viewport.get();
+        self.dispatch_input(target, event, viewport, CoordinateMode::BrowserWindow);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn handle_input_in_cells(
+        &self,
+        target: &mut dyn InputTarget,
+        viewport: Rect,
+        event: InputEvent,
+    ) {
+        self.viewport.set(viewport);
+        self.dispatch_input(target, event, viewport, CoordinateMode::LocalCells);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn handle_input_in_pixels(
+        &self,
+        target: &mut dyn InputTarget,
+        viewport: Rect,
+        event: InputEvent,
+        pixel_width: f64,
+        pixel_height: f64,
+    ) {
+        self.viewport.set(viewport);
+        self.dispatch_input(
+            target,
+            event,
+            viewport,
+            CoordinateMode::LocalPixels {
+                width: pixel_width,
+                height: pixel_height,
+            },
+        );
+    }
+
+    fn dispatch_input(
+        &self,
+        target: &mut dyn InputTarget,
+        event: InputEvent,
+        viewport: Rect,
+        coordinates: CoordinateMode,
+    ) {
         if viewport.width == 0 || viewport.height == 0 {
             return;
         }
@@ -125,7 +172,7 @@ impl InputRouter {
                 target.handle_input(InputEvent::Key(key_event), event_target);
             }
             InputEvent::Mouse(mouse_event) => {
-                let (x, y) = terminal_position(viewport, mouse_event.x, mouse_event.y);
+                let (x, y) = terminal_position(viewport, mouse_event.x, mouse_event.y, coordinates);
                 let hovered = region_at(&regions, x, y);
                 self.hovered.set(hovered);
 
@@ -150,8 +197,12 @@ impl InputRouter {
                 );
             }
             InputEvent::Wheel(wheel_event) => {
-                let (x, y) =
-                    terminal_position(viewport, u32::from(wheel_event.x), u32::from(wheel_event.y));
+                let (x, y) = terminal_position(
+                    viewport,
+                    u32::from(wheel_event.x),
+                    u32::from(wheel_event.y),
+                    coordinates,
+                );
                 let wheel_event = WheelEvent {
                     x,
                     y,
@@ -180,6 +231,14 @@ impl InputRouter {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Debug, Clone, Copy)]
+enum CoordinateMode {
+    BrowserWindow,
+    LocalCells,
+    LocalPixels { width: f64, height: f64 },
+}
+
 fn region_at(regions: &[InteractiveRegion], x: u16, y: u16) -> Option<ElementId> {
     regions
         .iter()
@@ -205,7 +264,25 @@ fn primary_scroll_region(regions: &[InteractiveRegion]) -> Option<ElementId> {
         .map(|region| region.id)
 }
 
-fn terminal_position(viewport: Rect, raw_x: u32, raw_y: u32) -> (u16, u16) {
+fn terminal_position(
+    viewport: Rect,
+    raw_x: u32,
+    raw_y: u32,
+    coordinates: CoordinateMode,
+) -> (u16, u16) {
+    match coordinates {
+        CoordinateMode::LocalCells => {
+            return (
+                raw_x.min(u32::from(viewport.width.saturating_sub(1))) as u16,
+                raw_y.min(u32::from(viewport.height.saturating_sub(1))) as u16,
+            );
+        }
+        CoordinateMode::LocalPixels { width, height } => {
+            return pixel_to_cell(viewport, raw_x as f64, raw_y as f64, width, height);
+        }
+        CoordinateMode::BrowserWindow => {}
+    }
+
     #[cfg(target_arch = "wasm32")]
     {
         return browser_pixel_to_cell(viewport, raw_x, raw_y);
@@ -239,12 +316,48 @@ fn browser_pixel_to_cell(viewport: Rect, raw_x: u32, raw_y: u32) -> (u16, u16) {
         .unwrap_or(0.0)
         .max(1.0);
 
-    let x = ((raw_x as f64 / width_px) * f64::from(viewport.width))
+    pixel_to_cell(viewport, raw_x as f64, raw_y as f64, width_px, height_px)
+}
+
+fn pixel_to_cell(
+    viewport: Rect,
+    raw_x: f64,
+    raw_y: f64,
+    pixel_width: f64,
+    pixel_height: f64,
+) -> (u16, u16) {
+    let width_px = pixel_width.max(1.0);
+    let height_px = pixel_height.max(1.0);
+    let x = ((raw_x / width_px) * f64::from(viewport.width))
         .floor()
         .clamp(0.0, f64::from(viewport.width.saturating_sub(1))) as u16;
-    let y = ((raw_y as f64 / height_px) * f64::from(viewport.height))
+    let y = ((raw_y / height_px) * f64::from(viewport.height))
         .floor()
         .clamp(0.0, f64::from(viewport.height.saturating_sub(1))) as u16;
 
     (x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_pixel_mapping_uses_surface_bounds() {
+        let viewport = Rect::new(0, 0, 100, 10);
+
+        assert_eq!(pixel_to_cell(viewport, 0.0, 0.0, 500.0, 50.0), (0, 0));
+        assert_eq!(pixel_to_cell(viewport, 250.0, 25.0, 500.0, 50.0), (50, 5));
+        assert_eq!(pixel_to_cell(viewport, 900.0, 90.0, 500.0, 50.0), (99, 9));
+    }
+
+    #[test]
+    fn local_cell_mapping_clamps_to_viewport() {
+        let viewport = Rect::new(0, 0, 12, 3);
+
+        assert_eq!(
+            terminal_position(viewport, 99, 99, CoordinateMode::LocalCells),
+            (11, 2)
+        );
+    }
 }

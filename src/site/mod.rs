@@ -7,5 +7,7 @@ pub mod pages;
 pub mod route;
 pub mod shell;
 pub mod spacing;
+pub mod surface;
 
 pub use app::SiteApp;
+pub use surface::SurfaceId;

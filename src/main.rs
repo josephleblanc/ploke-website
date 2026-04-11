@@ -9,6 +9,7 @@ use ratzilla::{
     backend::webgl2::{SelectionMode, WebGl2Backend, WebGl2BackendOptions},
     WebRenderer,
 };
+use site::SurfaceId;
 use ui::contracts::Prototype;
 #[cfg(target_arch = "wasm32")]
 use ui::input::WheelEvent;
@@ -18,24 +19,28 @@ use ui::snapshot::{parse_frame_list, parse_u16_arg};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{
     wasm_bindgen::{prelude::Closure, JsCast},
-    AddEventListenerOptions, WheelEvent as WebWheelEvent,
+    AddEventListenerOptions, MouseEvent as WebMouseEvent, WheelEvent as WebWheelEvent,
 };
 
 fn main() -> io::Result<()> {
     let raw_args: Vec<String> = env::args().skip(1).collect();
     let runtime_kind = resolve_runtime_kind(&raw_args)?;
     let args = strip_prototype_args(&raw_args);
+    #[cfg(target_arch = "wasm32")]
+    let multi_surface_site =
+        matches!(runtime_kind, RuntimeKind::Site) && current_browser_multi_surface();
     let runtime = Rc::new(RefCell::new(Runtime::new(runtime_kind)));
 
     if handle_snapshot_cli(&mut runtime.borrow_mut(), &args)? {
         return Ok(());
     }
 
-    let backend = WebGl2Backend::new_with_options(
-        WebGl2BackendOptions::new()
-            .enable_hyperlinks()
-            .enable_mouse_selection_with_mode(SelectionMode::Linear),
-    )?;
+    #[cfg(target_arch = "wasm32")]
+    if multi_surface_site {
+        return run_multi_surface_site();
+    }
+
+    let backend = WebGl2Backend::new_with_options(webgl_options(None))?;
     let terminal = Terminal::new(backend)?;
     let input_router = Rc::new(InputRouter::new());
 
@@ -84,6 +89,151 @@ fn main() -> io::Result<()> {
     });
 
     Ok(())
+}
+
+fn webgl_options(grid_id: Option<&str>) -> WebGl2BackendOptions {
+    let options = WebGl2BackendOptions::new()
+        .enable_hyperlinks()
+        .enable_mouse_selection_with_mode(SelectionMode::Linear);
+
+    if let Some(grid_id) = grid_id {
+        options.grid_id(grid_id)
+    } else {
+        options
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn current_browser_multi_surface() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let location = window.location();
+    let search = location.search().ok().unwrap_or_default();
+    let hash = location.hash().ok().unwrap_or_default();
+    parse_search_param(&search, "multi_surface").is_some() || hash.contains("multi_surface")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_multi_surface_site() -> io::Result<()> {
+    let site = Rc::new(RefCell::new(site::SiteApp::new()));
+    let header_router = Rc::new(InputRouter::new());
+    let body_router = Rc::new(InputRouter::new());
+    let footer_router = Rc::new(InputRouter::new());
+
+    let header_terminal = surface_terminal(SurfaceId::Header)?;
+    let body_terminal = surface_terminal(SurfaceId::Body)?;
+    let footer_terminal = surface_terminal(SurfaceId::Footer)?;
+
+    let key_site = Rc::clone(&site);
+    let key_router = Rc::clone(&body_router);
+    body_terminal.on_key_event(move |key_event| {
+        let viewport = key_router.viewport();
+        let mut site = key_site.borrow_mut();
+        let mut target = SiteSurfaceTarget {
+            site: &mut site,
+            surface: SurfaceId::Body,
+        };
+        key_router.handle_input_in_cells(&mut target, viewport, InputEvent::Key(key_event));
+    });
+
+    register_surface_mouse_events(
+        SurfaceId::Header,
+        Rc::clone(&header_router),
+        Rc::clone(&site),
+    )?;
+    register_surface_mouse_events(SurfaceId::Body, Rc::clone(&body_router), Rc::clone(&site))?;
+    register_surface_mouse_events(
+        SurfaceId::Footer,
+        Rc::clone(&footer_router),
+        Rc::clone(&site),
+    )?;
+    register_surface_wheel_events(
+        SurfaceId::Header,
+        Rc::clone(&header_router),
+        Rc::clone(&site),
+    )?;
+    register_surface_wheel_events(SurfaceId::Body, Rc::clone(&body_router), Rc::clone(&site))?;
+    register_surface_wheel_events(
+        SurfaceId::Footer,
+        Rc::clone(&footer_router),
+        Rc::clone(&site),
+    )?;
+
+    let started_at_ms = ratzilla::web_sys::window()
+        .and_then(|window| window.performance())
+        .map(|perf| perf.now())
+        .unwrap_or(0.0);
+
+    draw_surface(
+        header_terminal,
+        SurfaceId::Header,
+        Rc::clone(&header_router),
+        Rc::clone(&site),
+        started_at_ms,
+    );
+    draw_surface(
+        body_terminal,
+        SurfaceId::Body,
+        Rc::clone(&body_router),
+        Rc::clone(&site),
+        started_at_ms,
+    );
+    draw_surface(
+        footer_terminal,
+        SurfaceId::Footer,
+        Rc::clone(&footer_router),
+        Rc::clone(&site),
+        started_at_ms,
+    );
+
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn surface_terminal(surface: SurfaceId) -> io::Result<Terminal<WebGl2Backend>> {
+    let backend = WebGl2Backend::new_with_options(webgl_options(Some(surface.grid_id())))?;
+    Terminal::new(backend)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn draw_surface(
+    terminal: Terminal<WebGl2Backend>,
+    surface: SurfaceId,
+    router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+    started_at_ms: f64,
+) {
+    terminal.draw_web(move |frame| {
+        router.set_viewport(frame.area());
+        let elapsed = {
+            let now_ms = ratzilla::web_sys::window()
+                .and_then(|window| window.performance())
+                .map(|perf| perf.now())
+                .unwrap_or(started_at_ms);
+            Duration::from_secs_f64(((now_ms - started_at_ms).max(0.0)) / 1000.0)
+        };
+
+        site.borrow_mut().render_surface(surface, frame, elapsed);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+struct SiteSurfaceTarget<'a> {
+    site: &'a mut site::SiteApp,
+    surface: SurfaceId,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl InputTarget for SiteSurfaceTarget<'_> {
+    fn collect_interactive_regions(&self, viewport: Rect, out: &mut Vec<InteractiveRegion>) {
+        self.site
+            .collect_surface_interactive_regions(self.surface, viewport, out);
+    }
+
+    fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>) {
+        self.site.handle_input(event, target);
+    }
 }
 
 enum RuntimeKind {
@@ -191,6 +341,148 @@ fn register_wheel_events(router: Rc<InputRouter>, runtime: Rc<RefCell<Runtime>>)
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn register_surface_mouse_events(
+    surface: SurfaceId,
+    router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+) -> io::Result<()> {
+    let element = surface_element(surface)?;
+    let event_element = element.clone();
+    let closure = Closure::<dyn FnMut(_)>::new(move |event: WebMouseEvent| {
+        let rect = event_element.get_bounding_client_rect();
+        let event_kind: ratzilla::event::MouseEventKind = event.type_().into();
+        let input = ratzilla::event::MouseEvent {
+            button: if event_kind == ratzilla::event::MouseEventKind::Moved {
+                ratzilla::event::MouseButton::Unidentified
+            } else {
+                event.button().into()
+            },
+            event: event_kind,
+            x: local_event_x(&event, &rect),
+            y: local_event_y(&event, &rect),
+            ctrl: event.ctrl_key(),
+            alt: event.alt_key(),
+            shift: event.shift_key(),
+        };
+
+        let viewport = router.viewport();
+        let mut site = site.borrow_mut();
+        let mut target = SiteSurfaceTarget {
+            site: &mut site,
+            surface,
+        };
+        router.handle_input_in_pixels(
+            &mut target,
+            viewport,
+            InputEvent::Mouse(input),
+            rect.width(),
+            rect.height(),
+        );
+    });
+
+    element
+        .add_event_listener_with_callback("mousemove", closure.as_ref().unchecked_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register mousemove"))?;
+    element
+        .add_event_listener_with_callback("mousedown", closure.as_ref().unchecked_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register mousedown"))?;
+    element
+        .add_event_listener_with_callback("mouseup", closure.as_ref().unchecked_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register mouseup"))?;
+
+    closure.forget();
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn register_surface_wheel_events(
+    surface: SurfaceId,
+    router: Rc<InputRouter>,
+    site: Rc<RefCell<site::SiteApp>>,
+) -> io::Result<()> {
+    let element = surface_element(surface)?;
+    let event_element = element.clone();
+    let options = AddEventListenerOptions::new();
+    options.set_passive(false);
+
+    let closure = Closure::<dyn FnMut(_)>::new(move |event: WebWheelEvent| {
+        event.prevent_default();
+        let rect = event_element.get_bounding_client_rect();
+        let input = WheelEvent {
+            x: local_wheel_x(&event, &rect),
+            y: local_wheel_y(&event, &rect),
+            delta_y: event.delta_y() as f32,
+        };
+
+        let viewport = router.viewport();
+        let mut site = site.borrow_mut();
+        let mut target = SiteSurfaceTarget {
+            site: &mut site,
+            surface,
+        };
+        router.handle_input_in_pixels(
+            &mut target,
+            viewport,
+            InputEvent::Wheel(input),
+            rect.width(),
+            rect.height(),
+        );
+    });
+
+    element
+        .add_event_listener_with_callback_and_add_event_listener_options(
+            "wheel",
+            closure.as_ref().unchecked_ref(),
+            &options,
+        )
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "failed to register wheel"))?;
+    closure.forget();
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn surface_element(surface: SurfaceId) -> io::Result<web_sys::Element> {
+    let window = ratzilla::web_sys::window()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "window unavailable"))?;
+    let document = window
+        .document()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "document unavailable"))?;
+    document
+        .get_element_by_id(surface.grid_id())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("missing multi-surface mount element: {}", surface.grid_id()),
+            )
+        })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_event_x(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
+    local_coord(event.client_x() as f64, rect.left(), rect.width())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_event_y(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
+    local_coord(event.client_y() as f64, rect.top(), rect.height())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_wheel_x(event: &WebWheelEvent, rect: &web_sys::DomRect) -> u16 {
+    local_coord(event.client_x() as f64, rect.left(), rect.width()).min(u32::from(u16::MAX)) as u16
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_wheel_y(event: &WebWheelEvent, rect: &web_sys::DomRect) -> u16 {
+    local_coord(event.client_y() as f64, rect.top(), rect.height()).min(u32::from(u16::MAX)) as u16
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_coord(client: f64, start: f64, extent: f64) -> u32 {
+    (client - start).clamp(0.0, extent.max(0.0)).floor() as u32
+}
+
 fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<bool> {
     if args.is_empty() || args[0] != "snapshot" {
         return Ok(false);
@@ -229,6 +521,12 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing pane id"))?;
             snapshot_runtime_pane(runtime, width, height, pane, Duration::ZERO)?
         }
+        Some("surface") => {
+            let surface = parse_surface_arg(args.get(2))?;
+            let width = parse_u16_arg(args.get(3), "width")?;
+            let height = parse_u16_arg(args.get(4), "height")?;
+            snapshot_site_surface(runtime, surface, width, height, Duration::ZERO)?
+        }
         Some("anim") => {
             let width = parse_u16_arg(args.get(2), "width")?;
             let height = parse_u16_arg(args.get(3), "height")?;
@@ -241,13 +539,43 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "usage: snapshot <full|inspect|pane|anim> ...",
+                "usage: snapshot <full|inspect|pane|surface|anim> ...",
             ));
         }
     };
 
     print!("{output}");
     Ok(true)
+}
+
+fn parse_surface_arg(value: Option<&String>) -> io::Result<SurfaceId> {
+    match value.map(String::as_str) {
+        Some("header") => Ok(SurfaceId::Header),
+        Some("body") => Ok(SurfaceId::Body),
+        Some("footer") => Ok(SurfaceId::Footer),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unknown surface: expected header, body, or footer",
+        )),
+    }
+}
+
+fn snapshot_site_surface(
+    runtime: &mut Runtime,
+    surface: SurfaceId,
+    width: u16,
+    height: u16,
+    elapsed: Duration,
+) -> io::Result<String> {
+    match runtime {
+        Runtime::Site(site) => ui::snapshot::snapshot_frame(width, height, |frame| {
+            site.render_surface(surface, frame, elapsed);
+        }),
+        Runtime::Prototype(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "surface snapshots are only implemented for the production site runtime",
+        )),
+    }
 }
 
 fn snapshot_runtime_inspector(

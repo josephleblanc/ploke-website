@@ -15,6 +15,7 @@ use crate::{
         pages::home::HomePage,
         route::Route,
         shell::SiteShell,
+        surface::SurfaceId,
     },
     ui::{
         chrome::colors,
@@ -30,6 +31,7 @@ pub struct SiteApp {
     header_nav: HeaderNav,
     selected: Option<ElementId>,
     inspector_property: usize,
+    last_body_area: Rect,
 }
 
 impl SiteApp {
@@ -42,6 +44,7 @@ impl SiteApp {
             header_nav: HeaderNav::new(),
             selected: None,
             inspector_property: 0,
+            last_body_area: Rect::default(),
         }
     }
 
@@ -78,6 +81,41 @@ impl SiteApp {
             }
         }
         self.render_inspector(frame, layout.shell);
+
+        let _ = &self.data;
+    }
+
+    pub fn render_surface(&mut self, surface: SurfaceId, frame: &mut Frame, _elapsed: Duration) {
+        let area = frame.area();
+        frame.render_widget(Block::new().style(Style::default().bg(colors::BG)), area);
+
+        match surface {
+            SurfaceId::Header => {
+                let body_area = self.last_body_area_or(area);
+                self.header_nav.render(
+                    frame,
+                    area,
+                    self.home.active_section(body_area),
+                    self.selected,
+                );
+            }
+            SurfaceId::Body => {
+                self.last_body_area = area;
+                match self.route {
+                    Route::Home => self.home.render(frame, area),
+                }
+                self.render_inspector(frame, area);
+            }
+            SurfaceId::Footer => {
+                let body_area = self.last_body_area_or(area);
+                render_footer(
+                    frame,
+                    area,
+                    self.home.scroll(),
+                    self.home.max_scroll(body_area),
+                );
+            }
+        }
 
         let _ = &self.data;
     }
@@ -132,6 +170,32 @@ impl SiteApp {
             .collect_interactive_regions(layout.header, out);
         out.push(InteractiveRegion::new(ElementId::HEADER, layout.header).focusable());
         out.push(InteractiveRegion::new(ElementId::FOOTER, layout.footer).focusable());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn collect_surface_interactive_regions(
+        &self,
+        surface: SurfaceId,
+        viewport: Rect,
+        out: &mut Vec<InteractiveRegion>,
+    ) {
+        match surface {
+            SurfaceId::Header => {
+                self.header_nav.collect_interactive_regions(viewport, out);
+                out.push(InteractiveRegion::new(ElementId::HEADER, viewport).focusable());
+            }
+            SurfaceId::Body => {
+                out.push(
+                    InteractiveRegion::new(ElementId::BODY, viewport)
+                        .focusable()
+                        .scrollable()
+                        .primary(),
+                );
+            }
+            SurfaceId::Footer => {
+                out.push(InteractiveRegion::new(ElementId::FOOTER, viewport).focusable());
+            }
+        }
     }
 
     pub fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>) {
@@ -245,6 +309,14 @@ impl SiteApp {
 
     fn is_inspectable(&self, id: ElementId) -> bool {
         self.header_nav.button(id).is_some() || id == ElementId::HEADER || id == ElementId::FOOTER
+    }
+
+    fn last_body_area_or(&self, fallback: Rect) -> Rect {
+        if self.last_body_area.width > 0 && self.last_body_area.height > 0 {
+            self.last_body_area
+        } else {
+            fallback
+        }
     }
 }
 

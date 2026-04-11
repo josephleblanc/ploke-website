@@ -32,6 +32,33 @@
       body.has-prototype #prototype-index {
         display: none;
       }
+      #ploke-site {
+        display: none;
+      }
+      body.has-multi-surface {
+        display: block;
+        overflow: hidden;
+      }
+      body.has-multi-surface #ploke-site {
+        width: 100vw;
+        height: 100vh;
+        display: grid;
+        grid-template-rows: 80px minmax(0, 1fr) 40px;
+      }
+      #ploke-header,
+      #ploke-body,
+      #ploke-footer {
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+      #ploke-header canvas,
+      #ploke-body canvas,
+      #ploke-footer canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
       pre {
         font-family: "Fira Code", monospace;
         font-size: 16px;
@@ -107,10 +134,12 @@
         const params = new URLSearchParams(window.location.search);
         const hash = window.location.hash;
         const wantsIndex = params.has("index") || hash === "#index";
+        const wantsMultiSurface =
+          params.has("multi_surface") || hash.includes("multi_surface");
         const wantsPrototype =
           params.has("prototype") ||
           hash.includes("prototype=") ||
-          (hash.length > 1 && !wantsIndex);
+          (hash.length > 1 && !wantsIndex && !wantsMultiSurface);
         if (wantsPrototype) {
           document.documentElement.classList.add("has-prototype-pending");
           window.addEventListener("DOMContentLoaded", () => {
@@ -122,10 +151,20 @@
             document.body.classList.add("has-index");
           });
         }
+        if (wantsMultiSurface) {
+          window.addEventListener("DOMContentLoaded", () => {
+            document.body.classList.add("has-multi-surface");
+          });
+        }
       })();
     </script>
   </head>
   <body>
+    <main id="ploke-site" aria-label="Ploke multi-surface site">
+      <section id="ploke-header" aria-label="Ploke header terminal"></section>
+      <section id="ploke-body" aria-label="Ploke body terminal"></section>
+      <section id="ploke-footer" aria-label="Ploke footer terminal"></section>
+    </main>
     <nav id="prototype-index" aria-label="Prototype index">
       <h1>Ploke Prototype Index</h1>
       <p>

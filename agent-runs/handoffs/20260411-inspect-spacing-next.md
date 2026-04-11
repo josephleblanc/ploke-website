@@ -1,27 +1,41 @@
-# Handoff: Inspector Spacing Trait Next
+# Handoff: Multi-Surface Terminal Spike Implemented
 
 Date: `2026-04-11`
 
 ## Current Objective
 
-Continue production-site inspector work. The next specific design task is to define a general spacing-related inspector abstraction, likely named something like `InspectSpacing`.
+Continue the production-site architecture path. The spacing inspector is implemented, and the first multi-surface terminal spike is now in place behind a query flag.
 
-The user wants to think through the set of spacing/size properties that should be exposed across components before implementing the full trait.
+The user wants the site to stay terminal-native, but header/footer/nav text may need a different perceived scale than the main body. We chose the “multiple terminal surfaces” direction:
+
+- header terminal surface
+- body terminal surface
+- footer terminal surface
+
+This keeps each surface internally uniform while allowing different cell metrics later.
+
+## Git State
+
+Initial commit already exists:
+
+```text
+8f6f5d8 Initial Ploke website prototype
+```
+
+This handoff was updated immediately before committing the multi-surface spike.
 
 ## Runtime State
 
-`SiteApp` is the default runtime.
-
-Open production site:
-
-```sh
-trunk serve
-```
-
-Then:
+Default production site remains:
 
 ```text
 http://localhost:8080/
+```
+
+Multi-surface production spike:
+
+```text
+http://localhost:8080/?multi_surface=1
 ```
 
 Prototype index remains explicit:
@@ -37,30 +51,92 @@ http://localhost:8080/?prototype=page_sections_v1
 http://localhost:8080/?prototype=bar_chart_studies_v1
 ```
 
-## Current Inspector Behavior
+## Multi-Surface Implementation
 
-Implemented in:
+New file:
 
-- `src/site/app.rs`
-- `src/site/components/header_nav.rs`
-- `src/site/shell.rs`
-- `src/main.rs`
+- `src/site/surface.rs`
 
-Clickable inspectable elements in production site:
+Defines:
 
-- header nav buttons: Product, Demo, Evals, GitHub, License, Contact
-- header chrome
-- footer chrome
+```rust
+pub enum SurfaceId {
+    Header,
+    Body,
+    Footer,
+}
+```
 
-Current editable properties:
+DOM mounts were added in `index.html`:
 
-- header nav button `padding_x`
-- header nav button `gap_after`
-- header `height`
-- footer `height`
+- `#ploke-header`
+- `#ploke-body`
+- `#ploke-footer`
 
-Current controls:
+The query flag `?multi_surface=1` adds `body.has-multi-surface`, which switches the page to a three-row CSS grid:
 
+- header: `80px`
+- body: `minmax(0, 1fr)`
+- footer: `40px`
+
+Current multi-surface mode still uses the same WebGL font atlas for all three surfaces. This proves the architecture split only. It does not yet prove different cell metrics.
+
+## Render Path
+
+`src/site/app.rs` now has:
+
+```rust
+pub fn render_surface(&mut self, surface: SurfaceId, frame: &mut Frame, elapsed: Duration)
+```
+
+Behavior:
+
+- `SurfaceId::Header` renders header nav only.
+- `SurfaceId::Body` renders the home page body and inspector.
+- `SurfaceId::Footer` renders footer only.
+
+The existing single-surface `SiteApp::render(...)` remains intact for default runtime and snapshots.
+
+## Multi-Surface Startup
+
+Implemented in `src/main.rs`.
+
+When running in WASM and `?multi_surface=1` is present, startup uses:
+
+- one `Terminal<WebGl2Backend>` for `#ploke-header`
+- one `Terminal<WebGl2Backend>` for `#ploke-body`
+- one `Terminal<WebGl2Backend>` for `#ploke-footer`
+
+Each terminal owns its own `draw_web` loop. This is acceptable for the spike. If it becomes costly later, consider a custom scheduler, but do not optimize prematurely.
+
+## Input Routing
+
+`src/ui/input.rs` now supports surface-local coordinate modes:
+
+- browser-window pixel mapping for old single-surface mode
+- local-cell mapping
+- local-pixel mapping for multi-surface browser events
+
+New public methods:
+
+```rust
+InputRouter::viewport()
+InputRouter::handle_input_in_cells(...)
+InputRouter::handle_input_in_pixels(...)
+```
+
+The multi-surface WASM path registers mouse and wheel events per DOM surface and maps browser coordinates through each surface element's `get_bounding_client_rect()`.
+
+Important performance note:
+
+- Mouse event conversion avoids cloning the `web_sys::MouseEvent`.
+- Keep this path allocation-conscious.
+
+## Inspector State
+
+Spacing inspector behavior remains:
+
+- click inspectable element
 - `]` or down arrow: next property
 - `[` or up arrow: previous property
 - `+`, `=`, right arrow: increase selected property
@@ -68,46 +144,40 @@ Current controls:
 - `r`: reset selected property
 - `esc`: close inspector
 
-Important: `tab` was deliberately removed from inspector property selection because it conflicts with browser focus behavior and feels jarring.
+Inspectable production elements:
 
-## Recent Fixes
+- header nav buttons: Product, Demo, Evals, GitHub, License, Contact
+- header chrome
+- footer chrome
 
-Added CLI inspector snapshots for the production site:
+In multi-surface mode, the inspector currently renders in the body surface, not as a cross-surface overlay. That is probably acceptable for now, but may need UX reconsideration.
 
-```sh
-cargo run -- snapshot inspect <width> <height> <target> [property-index]
+## Shared Spacing Model
+
+The shared spacing model is still in:
+
+- `src/site/spacing.rs`
+
+Core:
+
+```rust
+pub struct Spacing {
+    pub margin: Edges,
+    pub padding: Edges,
+    pub gap: Gap,
+    pub size: SizeHints,
+}
 ```
 
-Examples:
+Current exposed fields:
 
-```sh
-cargo run -- snapshot inspect 140 60 product
-cargo run -- snapshot inspect 140 60 product 1
-cargo run -- snapshot inspect 140 60 header
-```
+- header nav buttons: `padding_x`, `padding_left`, `padding_right`, `gap_x`
+- header chrome: `height`
+- footer chrome: `height`
 
-Allowed targets:
-
-- `header`
-- `footer`
-- `product` or `nav.product`
-- `demo` or `nav.demo`
-- `evals` or `nav.evals`
-- `github` or `nav.github`
-- `license` or `nav.license`
-- `contact` or `nav.contact`
-
-Added `Clear` before rendering the inspector panel in `SiteApp::render_inspector`. This appears to prevent underlying border/content bleed-through. The snapshot showed the horizontal header rule stopping cleanly at the inspector border.
-
-`AGENTS.md` was updated to include:
-
-```sh
-cargo run -- snapshot inspect <width> <height> <target> [property-index]
-```
+The likely next layout/editor work is still sizing, but the user shifted immediate attention toward text scale and multi-surface terminals.
 
 ## Typed Id / Graph Direction
-
-The user wants parser-inspired type safety, but explicitly does **not** want global edge tables.
 
 Keep this rule:
 
@@ -115,111 +185,83 @@ Keep this rule:
 - Relation values live locally in the components that use them.
 - Do not add `SITE_EDGES`, `UiEdge`, or a global relationship registry.
 
-Relevant file:
+Relevant files:
 
 - `src/site/graph.rs`
+- `src/site/components/header_nav.rs`
 
-Existing useful typed relation:
+Existing useful local relation:
 
 ```rust
 Controls<HeaderButtonId, SectionId>
 ```
 
-Used locally in:
+Do not recreate a central table of UI edges.
 
-- `src/site/components/header_nav.rs`
+## Snapshot Commands
 
-## Likely Next Design Direction
+Current commands:
 
-Start designing a reusable spacing inspector API. Do this before broad implementation.
-
-Possible shape to discuss/implement:
-
-```rust
-trait InspectSpacing {
-    fn spacing_property_count(&self) -> usize;
-    fn spacing_property(&self, index: usize) -> Option<SpacingPropertyView<'_>>;
-    fn adjust_spacing_property(&mut self, index: usize, delta: SpacingDelta);
-    fn reset_spacing_property(&mut self, index: usize);
-}
+```sh
+cargo run -- snapshot full <width> <height>
+cargo run -- snapshot inspect <width> <height> <target> [property-index]
+cargo run -- snapshot pane <width> <height> <pane-id>
+cargo run -- snapshot surface <header|body|footer> <width> <height>
+cargo run -- snapshot anim <width> <height> <pane-id> <ms,ms,ms>
 ```
 
-Potential property model:
+Surface snapshot examples:
 
-```rust
-struct SpacingPropertyView<'a> {
-    label: &'static str,
-    value: u16,
-    min: u16,
-    max: u16,
-    default: u16,
-    unit: SpacingUnit,
-    help: Option<&'a str>,
-}
+```sh
+cargo run -- snapshot surface header 100 6
+cargo run -- snapshot surface body 100 30
+cargo run -- snapshot surface footer 100 4
 ```
 
-Potential units/categories:
-
-- cells
-- rows
-- columns
-- boolean-ish toggles for separator visibility
-
-Immediate candidate properties:
-
-- nav chip `padding_x`
-- nav chip `gap_after`
-- header `height`
-- footer `height`
-- section x margin
-- section top offset / vertical centering
-- section content max height
-- section separator vertical offset
-- section separator visibility
-
-Architectural preference:
-
-- Avoid a giant central `match`.
-- Prefer component-local implementations.
-- Use borrowed/static labels and stack values where possible.
-- Avoid per-event heap allocation in input/inspector code.
-- Use normal `&mut self` in production components.
-- Avoid `Cell`/`RefCell` inside production components unless there is a specific reason.
-
-## Files To Inspect Next
-
-Start with:
-
-- `src/site/app.rs`
-- `src/site/components/header_nav.rs`
-- `src/site/shell.rs`
-- `src/site/components/section.rs`
-- `src/site/pages/home.rs`
-
-The section renderer is currently mostly stateless:
-
-- `render_section(...)`
-- fixed horizontal margin of `6`
-- vertical centering with `top_margin = area.height.saturating_sub(12) / 2`
-- fixed content max height `12`
-- separator near bottom at `area.height.saturating_sub(2)`
-
-To make section spacing inspectable, the current stateless section rendering probably needs a small layout/config struct owned by `HomePage`.
+These render surface-specific snapshots using the test backend. They do not prove browser canvas sizing, but they do prove the surface render paths.
 
 ## Verification Status
 
-Recently passed:
+Recently passed warning-free:
 
 ```sh
 cargo fmt --all
 cargo check
 cargo check --target wasm32-unknown-unknown
 cargo test
-cargo run -- snapshot inspect 140 60 product
-cargo run -- snapshot inspect 140 60 header
+cargo run -- snapshot surface header 100 6
+cargo run -- snapshot surface body 100 30
+cargo run -- snapshot surface footer 100 4
 ```
 
-Known warnings remain from older prototypes and snapshot helpers. They are not blocking.
+## Likely Next Step
+
+Validate `http://localhost:8080/?multi_surface=1` in the browser.
+
+Then decide between:
+
+- keep same atlas and first tune header/body/footer surface heights
+- generate/import a second `FontAtlasData` with larger cell metrics for the header
+- make multi-surface mode the default production runtime after browser validation
+
+The key unknown is the font atlas pipeline. `WebGl2BackendOptions::font_atlas(...)` supports custom atlases, but we still need to locate or build a clean way to generate/import one.
+
+## Future Persistence Direction
+
+The user likes TOML.
+
+Expected eventual model:
+
+```text
+Rust defaults
++ committed design/site.toml
++ local dev/browser overrides
+= current editable site state
+```
+
+Use `OnceLock`/`OnceCell` only for immutable parsed defaults. Live editable values should remain normal mutable state owned by `SiteApp` or its components.
+
+Do not auto-edit Rust source from the inspector. Start with serializable design state and later promote stable values into Rust constants if useful.
 
 ## Workflow Rules
 
@@ -228,3 +270,6 @@ Known warnings remain from older prototypes and snapshot helpers. They are not b
 - When reviewing UI snapshots, capture output with `tee` into a relevant run/review directory and cite the saved file path.
 - Keep the production path focused; do not restart broad hero prototype generation.
 - The user is sensitive to overbuilt/global abstractions. Keep abstractions local, type-safe, and useful.
+- Avoid central giant `match` routing tables when a component-local implementation is clearer.
+- Use borrowed/static labels and stack values where possible.
+- Avoid per-event heap allocation in shared input/render infrastructure unless there is a clear reason.
