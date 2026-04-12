@@ -5,11 +5,12 @@ use ratzilla::event::KeyCode;
 
 use crate::{
     site::components::{
+        annotation::ConnectorStyle,
         eval_playback::EvalPlaybackRun,
         hero_landing::HeroLanding,
         section::{
             render_demo_inspector, render_demo_section, render_section, section_index,
-            DemoConnectorStyle, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, HOME_SECTIONS,
+            DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, HOME_SECTIONS,
         },
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
@@ -279,7 +280,7 @@ impl HomePage {
         self.eval_playback_index = next as usize;
     }
 
-    fn demo_connector_style(&self) -> DemoConnectorStyle {
+    fn demo_connector_style(&self) -> ConnectorStyle {
         DEMO_CONNECTOR_STYLES
             [self.demo_connector_style_index as usize % DEMO_CONNECTOR_STYLES.len()]
     }
@@ -293,7 +294,7 @@ fn render_scrolled_sections(
     hero: &mut HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
-    demo_connector_style: DemoConnectorStyle,
+    demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);
@@ -336,7 +337,7 @@ fn render_scrolled_sections_snapshot(
     hero: &HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
-    demo_connector_style: DemoConnectorStyle,
+    demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);

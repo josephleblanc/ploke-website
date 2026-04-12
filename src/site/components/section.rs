@@ -7,7 +7,13 @@ use ratatui::{
 };
 
 use crate::{
-    site::components::eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
+    site::components::{
+        annotation::{
+            bind_graph, paint_routed, route_graph, Anchor, AnchorSide, AnnotationGraph,
+            AnnotationItem, AnnotationLink, ConnectorStyle, RouteHint,
+        },
+        eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
+    },
     ui::chrome::colors,
 };
 
@@ -36,34 +42,14 @@ pub struct DemoCallout {
 #[derive(Clone, Copy, Debug)]
 struct DemoCalloutLayout {
     rect: Rect,
-    center_y: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DemoConnectorStyle {
-    Box,
-    Dotted,
-    Threaded,
-    Ascii,
-}
-
-pub const DEMO_CONNECTOR_STYLES: [DemoConnectorStyle; 4] = [
-    DemoConnectorStyle::Box,
-    DemoConnectorStyle::Dotted,
-    DemoConnectorStyle::Threaded,
-    DemoConnectorStyle::Ascii,
+pub const DEMO_CONNECTOR_STYLES: [ConnectorStyle; 4] = [
+    ConnectorStyle::Box,
+    ConnectorStyle::Dotted,
+    ConnectorStyle::Threaded,
+    ConnectorStyle::Ascii,
 ];
-
-impl DemoConnectorStyle {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Box => "box",
-            Self::Dotted => "dotted",
-            Self::Threaded => "threaded",
-            Self::Ascii => "ascii",
-        }
-    }
-}
 
 const CALLOUTS_CONTRAST: &[DemoCallout] = &[
     DemoCallout {
@@ -264,7 +250,7 @@ pub fn render_demo_section(
     section: HomeSection,
     playback: &EvalPlaybackRun,
     copy_index: u16,
-    connector_style: DemoConnectorStyle,
+    connector_style: ConnectorStyle,
     playback_index: usize,
     has_next: bool,
 ) {
@@ -409,112 +395,70 @@ fn render_demo_connectors(
     notes_rect: Rect,
     callouts: &[DemoCallout],
     demo_info: &DemoRenderInfo,
-    style: DemoConnectorStyle,
+    style: ConnectorStyle,
 ) {
     if area.width < 3 || area.height < 3 {
         return;
     }
 
     let layouts = demo_callout_layouts(notes_rect, callouts.len());
+    let mut items = Vec::with_capacity(layouts.len());
+    for (index, layout) in layouts.iter().enumerate() {
+        items.push(AnnotationItem {
+            id: index,
+            rect: layout.rect,
+        });
+    }
+
+    #[derive(Clone, Copy)]
+    enum DemoTarget {
+        Playback(DemoAnchor),
+        Note(usize),
+    }
+
+    let mut links = Vec::new();
     for (index, callout) in callouts.iter().enumerate() {
-        let Some(layout) = layouts.get(index) else {
-            break;
-        };
-        let center_y = layout.center_y;
-        if let Some(anchor_y) = demo_info.anchor_y(callout.anchor) {
-            let lane_count = callouts.len().max(1) as u16;
-            let lane = (index as u16).min(lane_count.saturating_sub(1));
-            let lane_span = area.width.saturating_sub(1).max(1);
-            let trunk_x = area
-                .x
-                .saturating_add((lane_span * lane) / lane_count.max(1));
-            let border_x = playback_rect
-                .x
-                .saturating_add(playback_rect.width.saturating_sub(1));
-            let entry_x = area.x.max(border_x);
-            let right_x = layout.rect.x.saturating_sub(1);
-            let anchor_x = playback_rect
-                .x
-                .saturating_add(playback_rect.width.saturating_sub(2));
-            let stroke = if demo_info.is_active(callout.anchor) {
-                colors::ACCENT
-            } else {
-                colors::BORDER
-            };
-
-            draw_connector(
-                buffer,
-                anchor_x,
-                anchor_y,
-                connector_glyph(style, GlyphRole::Anchor),
-                stroke,
-            );
-
-            if anchor_y == center_y {
-                for x in entry_x..=right_x {
-                    draw_connector(
-                        buffer,
-                        x,
-                        anchor_y,
-                        connector_glyph(style, GlyphRole::Horizontal),
-                        stroke,
-                    );
-                }
-            } else {
-                for x in entry_x..trunk_x {
-                    draw_connector(
-                        buffer,
-                        x,
-                        anchor_y,
-                        connector_glyph(style, GlyphRole::Horizontal),
-                        stroke,
-                    );
-                }
-                let vertical_start = anchor_y.min(center_y).saturating_add(1);
-                let vertical_end = anchor_y.max(center_y).saturating_sub(1);
-                for y in vertical_start..=vertical_end {
-                    draw_connector(
-                        buffer,
-                        trunk_x,
-                        y,
-                        connector_glyph(style, GlyphRole::Vertical),
-                        stroke,
-                    );
-                }
-                draw_connector(
-                    buffer,
-                    trunk_x,
-                    anchor_y,
-                    if center_y > anchor_y {
-                        connector_glyph(style, GlyphRole::CornerUp)
-                    } else {
-                        connector_glyph(style, GlyphRole::CornerDown)
-                    },
-                    stroke,
-                );
-                draw_connector(
-                    buffer,
-                    trunk_x,
-                    center_y,
-                    if center_y > anchor_y {
-                        connector_glyph(style, GlyphRole::CornerDown)
-                    } else {
-                        connector_glyph(style, GlyphRole::CornerUp)
-                    },
-                    stroke,
-                );
-                for x in trunk_x.saturating_add(1)..=right_x {
-                    draw_connector(
-                        buffer,
-                        x,
-                        center_y,
-                        connector_glyph(style, GlyphRole::Horizontal),
-                        stroke,
-                    );
-                }
-            }
+        if demo_info.anchor_y(callout.anchor).is_some() {
+            links.push(AnnotationLink {
+                from: DemoTarget::Playback(callout.anchor),
+                to: DemoTarget::Note(index),
+                hint: RouteHint::HorizontalFirst,
+                style,
+                active: demo_info.is_active(callout.anchor),
+                priority: index as u16,
+            });
         }
     }
+
+    let graph = AnnotationGraph {
+        items,
+        links,
+        blocked: layouts.iter().map(|layout| layout.rect).collect(),
+    };
+    let bound = bind_graph(&graph, |target, items| match *target {
+        DemoTarget::Playback(anchor) => demo_info.anchor_y(anchor).map(|y| Anchor {
+            x: playback_rect
+                .x
+                .saturating_add(playback_rect.width.saturating_sub(2)),
+            y,
+            side: AnchorSide::Right,
+        }),
+        DemoTarget::Note(index) => items.get(index).map(|item| Anchor {
+            x: item.rect.x,
+            y: item.rect.y.saturating_add(item.rect.height / 2),
+            side: AnchorSide::Left,
+        }),
+    });
+    let mut surface = area;
+    surface.x = playback_rect
+        .x
+        .saturating_add(playback_rect.width.saturating_sub(2));
+    surface.width = notes_rect
+        .x
+        .saturating_add(notes_rect.width)
+        .saturating_sub(surface.x);
+    let routed = route_graph(surface, &bound);
+    paint_routed(buffer, &routed);
 }
 
 fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
@@ -543,59 +487,10 @@ fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
             width,
             box_height.min(area.y.saturating_add(area.height).saturating_sub(y)),
         );
-        layouts.push(DemoCalloutLayout {
-            rect,
-            center_y: rect.y.saturating_add(rect.height / 2),
-        });
+        layouts.push(DemoCalloutLayout { rect });
         y = y.saturating_add(box_height).saturating_add(gap);
     }
     layouts
-}
-
-#[derive(Clone, Copy)]
-enum GlyphRole {
-    Horizontal,
-    Vertical,
-    CornerUp,
-    CornerDown,
-    Anchor,
-}
-
-fn connector_glyph(style: DemoConnectorStyle, role: GlyphRole) -> char {
-    match style {
-        DemoConnectorStyle::Box => match role {
-            GlyphRole::Horizontal => '─',
-            GlyphRole::Vertical => '│',
-            GlyphRole::CornerUp => '┐',
-            GlyphRole::CornerDown => '└',
-            GlyphRole::Anchor => '●',
-        },
-        DemoConnectorStyle::Dotted => match role {
-            GlyphRole::Horizontal => '·',
-            GlyphRole::Vertical => '⋮',
-            GlyphRole::CornerUp | GlyphRole::CornerDown => '·',
-            GlyphRole::Anchor => '◦',
-        },
-        DemoConnectorStyle::Threaded => match role {
-            GlyphRole::Horizontal => '╌',
-            GlyphRole::Vertical => '╎',
-            GlyphRole::CornerUp | GlyphRole::CornerDown => '╎',
-            GlyphRole::Anchor => '◆',
-        },
-        DemoConnectorStyle::Ascii => match role {
-            GlyphRole::Horizontal => '-',
-            GlyphRole::Vertical => '|',
-            GlyphRole::CornerUp | GlyphRole::CornerDown => '+',
-            GlyphRole::Anchor => '>',
-        },
-    }
-}
-
-fn draw_connector(buffer: &mut Buffer, x: u16, y: u16, ch: char, color: ratatui::style::Color) {
-    if let Some(cell) = buffer.cell_mut((x, y)) {
-        cell.set_char(ch);
-        cell.set_fg(color);
-    }
 }
 
 pub fn render_demo_inspector(

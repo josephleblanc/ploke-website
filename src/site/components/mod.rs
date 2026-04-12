@@ -1,3 +1,4 @@
+pub mod annotation;
 pub mod eval_playback;
 pub mod footer;
 pub mod header_nav;
