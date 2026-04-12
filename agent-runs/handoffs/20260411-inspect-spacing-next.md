@@ -1,10 +1,10 @@
-# Handoff: Top Bar Formatting And Content Next
+# Handoff: Header Inspector Accepted, Content Next
 
-Date: `2026-04-11`
+Date: `2026-04-12`
 
 ## Current Objective
 
-Continue the production-site architecture path for the Ploke website.
+Move from header/inspector setup into real production-site content.
 
 The project has moved away from broad throwaway hero prototypes for now. The current production path is:
 
@@ -13,7 +13,8 @@ The project has moved away from broad throwaway hero prototypes for now. The cur
 - spacing inspector retained for tuning
 - static font atlas proof completed for header text scale
 
-The next pass should focus on formatting the top bar/header, then filling out actual page content.
+The top bar/header and inspector loop are accepted as good enough for now. The next pass should be
+content-focused and can be very different from the header work.
 
 ## Git State
 
@@ -26,18 +27,14 @@ fc2ad44 Document static atlas sizing path
 ce62463 Add static header font atlas proof
 547db65 Ignore local Codex state
 69ece1a Track multi-surface resize workaround
+d8e209f Refine production header nav inspector
+262b72d Tighten header inspector controls
+fa451b6 Center header nav row by default
 ```
 
 Current uncommitted work at handoff:
 
-- `src/main.rs`
-- `src/site/app.rs`
-- `src/site/components/header_nav.rs`
-- `src/site/graph.rs`
-- `src/site/spacing.rs`
-- `src/ui/input.rs`
 - `agent-runs/handoffs/20260411-inspect-spacing-next.md`
-- `agent-runs/reviews/20260411-multi-surface-zero-copy.md`
 
 Current browser behavior: multi-surface resize no longer leaves a persistently squished canvas. It
 uses a debounce + hide + rebuild workaround. This is acceptable as a temporary unblocker, but it is
@@ -129,10 +126,19 @@ Current behavior:
 
 Default `/` still uses the original single-surface render path.
 
-## Header Nav Option 11 State
+## Header Nav Accepted State
 
 The user wanted to explore a Rust/type-state flavored design that borrows from web design concepts
 without recreating CSS. The chosen experiment is "Option 11": a phantom-typed style scope.
+
+Current user verdict:
+
+- The two-row header can stay for now.
+- The inspector pattern is good.
+- The old enclosing shell title should stay removed.
+- `dev build` should stay removed.
+- `site::shell::header::nav` should default to `align_y 1`.
+- Color swapping/options will matter later, but it is not the current focus.
 
 Current production header nav shape:
 
@@ -243,7 +249,31 @@ Current limitation:
 
 - Enum fields are represented as numeric spacing fields because the inspector currently only
   understands `u16` spacing-like fields.
-- A later inspector pass could add typed enum fields, but do not block header layout work on that.
+- A later inspector pass could add typed enum fields, but do not block content work on that.
+
+Current browser behavior:
+
+- Clicking a nav button shows that button's id and `controls` relation.
+- The editable fields are still the shared nav-row fields, not per-button fields.
+- Clicking blank header/nav space selects the nav scope.
+- `PageUp` / `PageDown` move the inspector panel vertically while it is open.
+- `esc` closes the inspector.
+
+Current header details:
+
+- `src/ui/chrome.rs` no longer renders the outer shell title.
+- `HeaderNav` renders the product rail: `PLOKE  code graph context / terminal-native`.
+- The `dev build` status label was removed.
+- `PlokeHeaderNavScope` defaults:
+  - `ALIGN_X = AlignX::Right`
+  - `ALIGN_Y = AlignY::Middle`
+  - `OFFSET_Y = 0`
+  - `ROW_HEIGHT = 1`
+  - `BUTTON_PADDING_X = 1`
+  - `BUTTON_PADDING_Y = 0`
+  - `GAP_X = 1`
+- Middle y alignment intentionally biases downward for even-height header areas so `align_y 1`
+  keeps the nav row below the product rail.
 
 Regression test added:
 
@@ -500,11 +530,13 @@ Spacing inspector behavior:
 - `+`, `=`, right arrow: increase selected property
 - `-`, left arrow: decrease selected property
 - `r`: reset selected property
+- `PageUp` / `PageDown`: move inspector panel vertically
 - `esc`: close inspector
 
 Inspectable production elements:
 
-- header nav buttons: Product, Demo, Evals, GitHub, License, Contact
+- header nav scope: blank header/nav space or `snapshot inspect ... nav`
+- header nav buttons: Product, Demo, Evals, GitHub, License, Contact; shows button identity but edits shared nav fields
 - header chrome
 - footer chrome
 
@@ -535,7 +567,8 @@ Current exposed fields:
 - header chrome: `height`
 - footer chrome: `height`
 
-The next header formatting pass should probably use this inspector/spacing system rather than hardcoding every nudge.
+The header inspector is accepted for now. Do not spend the next pass expanding it unless content work
+reveals a concrete need.
 
 ## Typed Id / Graph Direction
 
@@ -636,6 +669,9 @@ cargo test multi_surface_restarts_do_not_register_persistent_listeners
 cargo test header_nav_row_alignment_drives_button_regions
 env -u NO_COLOR trunk build
 cargo run -- snapshot inspect 100 24 nav
+cargo run -- snapshot inspect 140 40 nav
+cargo run -- snapshot inspect 140 40 product
+cargo run -- snapshot full 140 60
 cargo run -- snapshot surface header 100 6
 ```
 
@@ -649,38 +685,30 @@ site::font_atlas::tests::hack_18_atlas_deserializes_with_runtime_beamterm_data
 
 ## Immediate Next Step
 
-Evaluate and continue the Option 11 header-nav direction.
+Start real content work.
 
-The header/font-atlas direction is visually promising. Multi-surface resize is temporarily unblocked
-with a rebuild workaround and documented as an open issue.
+The user explicitly said the next move should be "something very different with content." Do not
+continue polishing the header unless content work exposes a concrete blocker.
 
-Update from first top-bar pass:
+Recommended next pass:
 
-- `HeaderNav` now renders a product/status rail above the nav row.
-- `PlokeHeaderNavScope` defaults the nav row to right alignment.
-- Multi-surface header mode can stand on its own without relying on the single-surface outer shell title.
-- The nav-row inspector remains the shared tuning surface for alignment, row height, button padding, and gap.
-- At narrow snapshot widths, the fixed upper-right inspector can occlude the right-aligned nav row; ask the user whether that feels acceptable or whether inspector placement should adapt.
+1. Read the current page placeholders in `src/site/components/section.rs` and
+   `src/site/pages/home.rs`.
+2. Pick one production content slice to make real first, preferably the hero landing or product demo.
+3. Keep the header/inspector available for layout tuning, but avoid turning this into another
+   inspector infrastructure pass.
+4. Preserve the structure-first production path:
+   - one terminal-native page
+   - readable copy
+   - proof and product claims grounded in Ploke's actual role
+   - no broad hero-prototype batch unless the user asks
 
-Recommended first pass:
+Likely first content targets:
 
-1. Use `http://localhost:8080/?multi_surface=1` as the primary visual target.
-2. Select the nav row, not an individual button, when tuning shared nav style.
-3. Tune header height, row alignment, nav button padding, and gap.
-4. Decide whether the top bar should include a product mark such as `PLOKE` separate from nav items.
-5. Decide whether Option 11 remains ergonomic enough before adding per-button overrides.
-6. Keep it restrained: avoid flashing, random ASCII art, fake dashboard language, or busy status noise.
-7. Use the spacing inspector where possible, then move stable values into `PlokeHeaderNavScope`
-   defaults.
-
-After the top bar feels right, start replacing placeholder page-section content with real copy:
-
-- hero landing
-- product demo
-- explanation
-- evals/proof
-- call to action
-- more info/contact/license
+- hero landing: explain what Ploke is and why graph context matters
+- product demo: show a readable terminal-native collaboration loop
+- evals/proof: replace placeholder language with compact evidence structure
+- call to action: route to GitHub, blog, license/contact without sounding like a placeholder
 
 ## Workflow Rules
 
