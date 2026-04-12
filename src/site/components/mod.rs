@@ -1,3 +1,5 @@
 pub mod footer;
 pub mod header_nav;
+pub mod hero_banners;
+pub mod hero_landing;
 pub mod section;

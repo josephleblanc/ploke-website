@@ -37,11 +37,15 @@ pub struct SiteApp {
 
 impl SiteApp {
     pub fn new() -> Self {
+        Self::with_hero_preset(None)
+    }
+
+    pub fn with_hero_preset(hero_preset: Option<&str>) -> Self {
         Self {
             route: Route::Home,
             data: SiteData,
             shell: SiteShell::new(),
-            home: HomePage::default(),
+            home: HomePage::with_hero_preset(hero_preset),
             header_nav: SiteHeaderNav::new(),
             selected: None,
             inspector_property: 0,
@@ -54,7 +58,7 @@ impl SiteApp {
         "site"
     }
 
-    pub fn render(&mut self, frame: &mut Frame, _elapsed: Duration) {
+    pub fn render(&mut self, frame: &mut Frame, elapsed: Duration) {
         let viewport = frame.area();
         frame.render_widget(
             Block::new().style(Style::default().bg(colors::BG)),
@@ -73,7 +77,7 @@ impl SiteApp {
                     self.home.active_section(layout.body),
                     self.selected,
                 );
-                self.home.render(frame, layout.body);
+                self.home.render(frame, layout.body, elapsed);
                 render_footer(
                     frame,
                     layout.footer,
@@ -87,7 +91,7 @@ impl SiteApp {
         let _ = &self.data;
     }
 
-    pub fn render_surface(&mut self, surface: SurfaceId, frame: &mut Frame, _elapsed: Duration) {
+    pub fn render_surface(&mut self, surface: SurfaceId, frame: &mut Frame, elapsed: Duration) {
         let area = frame.area();
         frame.render_widget(Block::new().style(Style::default().bg(colors::BG)), area);
 
@@ -104,7 +108,7 @@ impl SiteApp {
             SurfaceId::Body => {
                 self.last_body_area = area;
                 match self.route {
-                    Route::Home => self.home.render(frame, area),
+                    Route::Home => self.home.render(frame, area, elapsed),
                 }
                 self.render_inspector(frame, area);
             }
@@ -136,7 +140,7 @@ impl SiteApp {
         match pane_id {
             "header" => self.header_nav.render(frame, area, "hero", None),
             "footer" => render_footer(frame, area, 0, 0),
-            id if self.home.render_pane(frame, area, id) => {}
+            id if self.home.render_pane(frame, area, id, _elapsed) => {}
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -162,6 +166,8 @@ impl SiteApp {
 
     pub fn collect_interactive_regions(&self, viewport: Rect, out: &mut Vec<InteractiveRegion>) {
         let layout = self.shell.layout(viewport);
+        self.home
+            .collect_interactive_regions(layout.body, layout.body, out);
         out.push(
             InteractiveRegion::new(ElementId::BODY, layout.body)
                 .focusable()
@@ -187,6 +193,8 @@ impl SiteApp {
                 out.push(InteractiveRegion::new(ElementId::HEADER, viewport).focusable());
             }
             SurfaceId::Body => {
+                self.home
+                    .collect_interactive_regions(viewport, viewport, out);
                 out.push(
                     InteractiveRegion::new(ElementId::BODY, viewport)
                         .focusable()
@@ -259,6 +267,10 @@ impl SiteApp {
         } else if self.header_nav.button(selected).is_some() {
             self.header_nav
                 .render_button_inspector(frame, area, selected, self.inspector_property);
+        } else if selected == self.home.hero().inspect_id() {
+            self.home
+                .hero()
+                .render_inspector(frame, area, self.inspector_property);
         } else {
             self.shell
                 .render_inspector(frame, area, selected, self.inspector_property);
@@ -302,6 +314,10 @@ impl SiteApp {
         } else if self.header_nav.button(selected).is_some() {
             self.header_nav
                 .handle_inspector_key(key_event.code, self.inspector_property);
+        } else if selected == self.home.hero().inspect_id() {
+            self.home
+                .hero_mut()
+                .handle_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
                 .handle_inspector_key(selected, key_event.code, self.inspector_property);
@@ -328,7 +344,13 @@ impl SiteApp {
                 self.header_nav.property_count()
             } else {
                 self.header_nav.button(selected).map_or_else(
-                    || self.shell.property_count(selected),
+                    || {
+                        if selected == self.home.hero().inspect_id() {
+                            self.home.hero().property_count()
+                        } else {
+                            self.shell.property_count(selected)
+                        }
+                    },
                     |_| self.header_nav.property_count(),
                 )
             }
@@ -338,6 +360,7 @@ impl SiteApp {
     fn is_inspectable(&self, id: ElementId) -> bool {
         id == self.header_nav.inspect_id()
             || self.header_nav.button(id).is_some()
+            || id == self.home.hero().inspect_id()
             || id == ElementId::HEADER
             || id == ElementId::FOOTER
     }

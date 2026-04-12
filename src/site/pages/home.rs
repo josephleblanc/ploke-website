@@ -1,28 +1,61 @@
+use std::time::Duration;
+
 use ratatui::{buffer::Buffer, layout::Rect, Frame};
 use ratzilla::event::KeyCode;
 
 use crate::{
-    site::components::section::{render_section, section_index, HOME_SECTIONS},
-    ui::input::{ElementId, InputEvent},
+    site::components::{
+        hero_landing::HeroLanding,
+        section::{render_section, section_index, HOME_SECTIONS},
+    },
+    ui::input::{ElementId, InputEvent, InteractiveRegion},
 };
 
 #[derive(Debug, Default)]
 pub struct HomePage {
     scroll: u16,
+    hero: HeroLanding,
 }
 
 impl HomePage {
-    pub fn render(&mut self, frame: &mut Frame, area: Rect) {
+    pub fn with_hero_preset(preset: Option<&str>) -> Self {
+        Self {
+            scroll: 0,
+            hero: HeroLanding::with_preset(preset),
+        }
+    }
+
+    pub fn render(&mut self, frame: &mut Frame, area: Rect, elapsed: Duration) {
         let slide_height = slide_height(area);
         let max_scroll = max_scroll(area, slide_height);
         self.scroll = self.scroll.min(max_scroll);
-        render_scrolled_sections(frame, area, self.scroll, slide_height);
+        render_scrolled_sections(
+            frame,
+            area,
+            self.scroll,
+            slide_height,
+            &mut self.hero,
+            elapsed,
+        );
     }
 
-    pub fn render_pane(&self, frame: &mut Frame, area: Rect, pane_id: &str) -> bool {
+    pub fn render_pane(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        pane_id: &str,
+        elapsed: Duration,
+    ) -> bool {
         match pane_id {
             "body" => {
-                render_scrolled_sections(frame, area, 0, slide_height(area));
+                render_scrolled_sections_snapshot(
+                    frame,
+                    area,
+                    0,
+                    slide_height(area),
+                    &self.hero,
+                    elapsed,
+                );
                 true
             }
             id => {
@@ -30,12 +63,16 @@ impl HomePage {
                     return false;
                 };
                 let section = HOME_SECTIONS[index];
-                render_section(
-                    frame.buffer_mut(),
-                    area,
-                    section,
-                    index + 1 < HOME_SECTIONS.len(),
-                );
+                if section.id == "hero" {
+                    self.hero.render_snapshot(frame.buffer_mut(), area, elapsed);
+                } else {
+                    render_section(
+                        frame.buffer_mut(),
+                        area,
+                        section,
+                        index + 1 < HOME_SECTIONS.len(),
+                    );
+                }
                 true
             }
         }
@@ -84,21 +121,80 @@ impl HomePage {
             _ => {}
         }
     }
+
+    pub fn collect_interactive_regions(
+        &self,
+        viewport: Rect,
+        body: Rect,
+        out: &mut Vec<InteractiveRegion>,
+    ) {
+        if self.active_section(body) == "hero" {
+            out.push(InteractiveRegion::new(ElementId::SECTION_HERO, viewport).focusable());
+        }
+    }
+
+    pub fn hero(&self) -> &HeroLanding {
+        &self.hero
+    }
+
+    pub fn hero_mut(&mut self) -> &mut HeroLanding {
+        &mut self.hero
+    }
 }
 
-fn render_scrolled_sections(frame: &mut Frame, area: Rect, scroll: u16, slide_height: u16) {
+fn render_scrolled_sections(
+    frame: &mut Frame,
+    area: Rect,
+    scroll: u16,
+    slide_height: u16,
+    hero: &mut HeroLanding,
+    elapsed: Duration,
+) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
 
     for (index, section) in HOME_SECTIONS.iter().enumerate() {
         let top = index as u16 * slide_height;
         let rect = Rect::new(0, top, area.width, slide_height);
-        render_section(
-            &mut document,
-            rect,
-            *section,
-            index + 1 < HOME_SECTIONS.len(),
-        );
+        if section.id == "hero" {
+            hero.render(&mut document, rect, elapsed);
+        } else {
+            render_section(
+                &mut document,
+                rect,
+                *section,
+                index + 1 < HOME_SECTIONS.len(),
+            );
+        }
+    }
+
+    blit_scrolled(&document, area, scroll, frame.buffer_mut());
+}
+
+fn render_scrolled_sections_snapshot(
+    frame: &mut Frame,
+    area: Rect,
+    scroll: u16,
+    slide_height: u16,
+    hero: &HeroLanding,
+    elapsed: Duration,
+) {
+    let document_height = document_height(slide_height);
+    let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
+
+    for (index, section) in HOME_SECTIONS.iter().enumerate() {
+        let top = index as u16 * slide_height;
+        let rect = Rect::new(0, top, area.width, slide_height);
+        if section.id == "hero" {
+            hero.render_snapshot(&mut document, rect, elapsed);
+        } else {
+            render_section(
+                &mut document,
+                rect,
+                *section,
+                index + 1 < HOME_SECTIONS.len(),
+            );
+        }
     }
 
     blit_scrolled(&document, area, scroll, frame.buffer_mut());

@@ -29,8 +29,7 @@ fn main() -> io::Result<()> {
     let runtime_kind = resolve_runtime_kind(&raw_args)?;
     let args = strip_prototype_args(&raw_args);
     #[cfg(target_arch = "wasm32")]
-    let multi_surface_site =
-        matches!(runtime_kind, RuntimeKind::Site) && current_browser_multi_surface();
+    let multi_surface_site = matches!(runtime_kind, RuntimeKind::Site(_));
     let runtime = Rc::new(RefCell::new(Runtime::new(runtime_kind)));
 
     if handle_snapshot_cli(&mut runtime.borrow_mut(), &args)? {
@@ -113,17 +112,6 @@ fn webgl_options(grid_id: Option<&str>) -> WebGl2BackendOptions {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn current_browser_multi_surface() -> bool {
-    let Some(window) = web_sys::window() else {
-        return false;
-    };
-    let location = window.location();
-    let search = location.search().ok().unwrap_or_default();
-    let hash = location.hash().ok().unwrap_or_default();
-    parse_search_param(&search, "multi_surface").is_some() || hash.contains("multi_surface")
-}
-
-#[cfg(target_arch = "wasm32")]
 fn current_browser_perf() -> bool {
     let Some(window) = web_sys::window() else {
         return false;
@@ -135,8 +123,20 @@ fn current_browser_perf() -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn current_browser_hero_preset() -> Option<String> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let search = location.search().ok().unwrap_or_default();
+    let hash = location.hash().ok().unwrap_or_default();
+    parse_search_param(&search, "hero").or_else(|| parse_hash_param(&hash, "hero"))
+}
+
+#[cfg(target_arch = "wasm32")]
 fn run_multi_surface_site() -> io::Result<()> {
-    let site = Rc::new(RefCell::new(site::SiteApp::new()));
+    let hero_preset = current_browser_hero_preset();
+    let site = Rc::new(RefCell::new(site::SiteApp::with_hero_preset(
+        hero_preset.as_deref(),
+    )));
     let header_router = Rc::new(InputRouter::new());
     let body_router = Rc::new(InputRouter::new());
     let footer_router = Rc::new(InputRouter::new());
@@ -508,7 +508,7 @@ impl InputTarget for SiteSurfaceTarget<'_> {
 }
 
 enum RuntimeKind {
-    Site,
+    Site(Option<String>),
     Prototype(String),
 }
 
@@ -520,7 +520,9 @@ enum Runtime {
 impl Runtime {
     fn new(kind: RuntimeKind) -> Self {
         match kind {
-            RuntimeKind::Site => Self::Site(site::SiteApp::new()),
+            RuntimeKind::Site(hero_preset) => {
+                Self::Site(site::SiteApp::with_hero_preset(hero_preset.as_deref()))
+            }
             RuntimeKind::Prototype(name) => Self::Prototype(
                 prototype_by_name(&name)
                     .expect("prototype names are validated before constructing the runtime"),
@@ -882,6 +884,7 @@ fn snapshot_runtime_inspector(
 fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
     let id = match target {
         "header" => ElementId::HEADER,
+        "hero" | "section.hero" => ElementId::SECTION_HERO,
         "nav" | "header.nav" => ElementId::HEADER_NAV,
         "footer" => ElementId::FOOTER,
         "product" | "nav.product" => ElementId::NAV_PRODUCT,
@@ -893,7 +896,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "unknown inspector target: expected header, nav, footer, product, demo, evals, github, license, contact",
+                "unknown inspector target: expected header, hero, nav, footer, product, demo, evals, github, license, contact",
             ));
         }
     };
@@ -965,7 +968,32 @@ fn resolve_runtime_kind(args: &[String]) -> io::Result<RuntimeKind> {
         }
     }
 
-    Ok(RuntimeKind::Site)
+    Ok(RuntimeKind::Site(initial_hero_preset(args)))
+}
+
+fn initial_hero_preset(args: &[String]) -> Option<String> {
+    parse_cli_hero_preset(args).or_else(|| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            current_browser_hero_preset()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    })
+}
+
+fn parse_cli_hero_preset(args: &[String]) -> Option<String> {
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--hero" {
+            return args.get(index + 1).cloned();
+        }
+        index += 1;
+    }
+    None
 }
 
 fn parse_cli_prototype_name(args: &[String]) -> Option<String> {
@@ -1027,7 +1055,7 @@ fn strip_prototype_args(args: &[String]) -> Vec<String> {
     let mut filtered = Vec::with_capacity(args.len());
     let mut index = 0;
     while index < args.len() {
-        if args[index] == "--prototype" {
+        if matches!(args[index].as_str(), "--prototype" | "--hero") {
             index += 2;
             continue;
         }

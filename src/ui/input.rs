@@ -12,6 +12,7 @@ impl ElementId {
     pub const HEADER: Self = Self::HeaderNode(graph::HEADER);
     pub const HEADER_NAV: Self = Self::HeaderNavNode(graph::HEADER_NAV);
     pub const FOOTER: Self = Self::FooterNode(graph::FOOTER);
+    pub const SECTION_HERO: Self = Self::SectionNode(graph::SECTION_HERO);
     pub const STUDIES: Self = Self::PrototypeNode(PrototypeNodeId::Studies);
     pub const SESSION: Self = Self::PrototypeNode(PrototypeNodeId::Session);
     pub const NAV_PRODUCT: Self = Self::HeaderButtonNode(graph::NAV_PRODUCT);
