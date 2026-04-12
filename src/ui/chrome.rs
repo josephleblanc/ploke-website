@@ -1,24 +1,11 @@
 use ratatui::{
-    layout::Alignment,
     style::{Modifier, Style},
-    text::{Line, Span},
+    text::Span,
     widgets::{Block, BorderType, Borders, Padding},
 };
 
 pub fn outer_shell_block() -> Block<'static> {
     Block::bordered()
-        .title_top(Line::from(vec![
-            Span::styled(
-                " PLOKE ",
-                Style::default().fg(colors::ACCENT).bg(colors::PANEL),
-            ),
-            Span::raw("  "),
-            Span::styled(
-                "code graph context for terminal-native LLM collaboration",
-                Style::default().fg(colors::MUTED),
-            ),
-        ]))
-        .title_alignment(Alignment::Left)
         .border_type(BorderType::Rounded)
         .style(Style::default().fg(colors::BORDER).bg(colors::BG))
 }

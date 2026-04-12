@@ -31,6 +31,7 @@ pub struct SiteApp {
     header_nav: SiteHeaderNav,
     selected: Option<ElementId>,
     inspector_property: usize,
+    inspector_offset_y: u16,
     last_body_area: Rect,
 }
 
@@ -44,6 +45,7 @@ impl SiteApp {
             header_nav: SiteHeaderNav::new(),
             selected: None,
             inspector_property: 0,
+            inspector_offset_y: 0,
             last_body_area: Rect::default(),
         }
     }
@@ -239,11 +241,13 @@ impl SiteApp {
         };
         let width = shell_area.width.min(42);
         let height = (self.selected_property_count() as u16)
-            .saturating_add(9)
+            .saturating_add(10)
             .min(shell_area.height);
+        let max_y_offset = shell_area.height.saturating_sub(height);
+        let y_offset = self.inspector_offset_y.min(max_y_offset);
         let area = Rect::new(
             shell_area.x + shell_area.width.saturating_sub(width),
-            shell_area.y,
+            shell_area.y.saturating_add(y_offset),
             width,
             height,
         );
@@ -252,8 +256,9 @@ impl SiteApp {
         if selected == self.header_nav.inspect_id() {
             self.header_nav
                 .render_inspector(frame, area, self.inspector_property);
-        } else if let Some(button) = self.header_nav.button(selected) {
-            button.render_inspector(frame, area, self.inspector_property);
+        } else if self.header_nav.button(selected).is_some() {
+            self.header_nav
+                .render_button_inspector(frame, area, selected, self.inspector_property);
         } else {
             self.shell
                 .render_inspector(frame, area, selected, self.inspector_property);
@@ -277,6 +282,16 @@ impl SiteApp {
             return;
         }
 
+        if key_event.code == KeyCode::PageDown {
+            self.inspector_offset_y = self.inspector_offset_y.saturating_add(4);
+            return;
+        }
+
+        if key_event.code == KeyCode::PageUp {
+            self.inspector_offset_y = self.inspector_offset_y.saturating_sub(4);
+            return;
+        }
+
         let Some(selected) = self.selected else {
             return;
         };
@@ -284,8 +299,9 @@ impl SiteApp {
         if selected == self.header_nav.inspect_id() {
             self.header_nav
                 .handle_inspector_key(key_event.code, self.inspector_property);
-        } else if let Some(button) = self.header_nav.button_mut(selected) {
-            button.handle_inspector_key(key_event.code, self.inspector_property);
+        } else if self.header_nav.button(selected).is_some() {
+            self.header_nav
+                .handle_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
                 .handle_inspector_key(selected, key_event.code, self.inspector_property);
@@ -311,10 +327,10 @@ impl SiteApp {
             if selected == self.header_nav.inspect_id() {
                 self.header_nav.property_count()
             } else {
-                self.header_nav
-                    .button(selected)
-                    .map(|button| button.property_count())
-                    .unwrap_or_else(|| self.shell.property_count(selected))
+                self.header_nav.button(selected).map_or_else(
+                    || self.shell.property_count(selected),
+                    |_| self.header_nav.property_count(),
+                )
             }
         })
     }

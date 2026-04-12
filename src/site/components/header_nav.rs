@@ -181,17 +181,6 @@ impl<S: HeaderNavScope> HeaderNav<S> {
             return;
         }
 
-        let right_label = "dev build";
-        let right_width = right_label.len().min(u16::MAX as usize) as u16;
-        let right_area = Rect::new(
-            area.x + area.width.saturating_sub(right_width),
-            area.y,
-            right_width,
-            1,
-        );
-        let left_width = right_area.x.saturating_sub(area.x).saturating_sub(2);
-        let left_area = Rect::new(area.x, area.y, left_width, 1);
-
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::styled(
@@ -205,11 +194,7 @@ impl<S: HeaderNavScope> HeaderNav<S> {
                 Span::styled("code graph context", Style::default().fg(colors::TEXT)),
                 Span::styled(" / terminal-native", Style::default().fg(colors::MUTED)),
             ])),
-            left_area,
-        );
-        frame.render_widget(
-            Paragraph::new(right_label).style(Style::default().fg(colors::MUTED)),
-            right_area,
+            Rect::new(area.x, area.y, area.width, 1),
         );
     }
 
@@ -225,16 +210,13 @@ impl<S: HeaderNavScope> HeaderNav<S> {
         if layout.row.width > 0 && layout.row.height > 0 {
             out.push(InteractiveRegion::new(self.inspect_id(), layout.row).focusable());
         }
+        if area.width > 0 && area.height > 0 {
+            out.push(InteractiveRegion::new(self.inspect_id(), inner).focusable());
+        }
     }
 
     pub fn button(&self, id: ElementId) -> Option<&HeaderButton<S>> {
         self.buttons.iter().find(|button| button.inspect_id() == id)
-    }
-
-    pub fn button_mut(&mut self, id: ElementId) -> Option<&mut HeaderButton<S>> {
-        self.buttons
-            .iter_mut()
-            .find(|button| button.inspect_id() == id)
     }
 
     pub fn render_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
@@ -245,6 +227,30 @@ impl<S: HeaderNavScope> HeaderNav<S> {
                 id: self.inspect_id(),
                 element: "Header nav",
                 relation_label: Some(("contains", self.contains_label())),
+            },
+            self,
+            selected_property,
+        );
+    }
+
+    pub fn render_button_inspector(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        selected: ElementId,
+        selected_property: usize,
+    ) {
+        let Some(button) = self.button(selected) else {
+            return;
+        };
+
+        inspector::render_spacing_inspector(
+            frame,
+            area,
+            InspectorHeader {
+                id: button.inspect_id(),
+                element: button.label,
+                relation_label: Some(("controls", button.controls_label())),
             },
             self,
             selected_property,
@@ -414,28 +420,6 @@ impl<S: HeaderNavScope> HeaderButton<S> {
             NavActivation::Section(section) => active_section == section,
             NavActivation::Never => false,
         }
-    }
-
-    pub fn render_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
-        inspector::render_spacing_inspector(
-            frame,
-            area,
-            InspectorHeader {
-                id: self.inspect_id(),
-                element: self.label,
-                relation_label: Some(("controls", self.controls_label())),
-            },
-            self,
-            selected_property,
-        );
-    }
-
-    pub fn handle_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
-        inspector::handle_spacing_key(self, key, selected_property);
-    }
-
-    pub fn property_count(&self) -> usize {
-        inspector::spacing_property_count(self)
     }
 
     fn controls_label(&self) -> &'static str {

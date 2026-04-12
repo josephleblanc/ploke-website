@@ -92,6 +92,10 @@ pub fn render_spacing_inspector(
         Style::default().fg(colors::MUTED),
     )));
     lines.push(Line::from(Span::styled(
+        "PgUp/PgDn move panel",
+        Style::default().fg(colors::MUTED),
+    )));
+    lines.push(Line::from(Span::styled(
         "+/- adjust  r reset  esc close",
         Style::default().fg(colors::MUTED),
     )));
