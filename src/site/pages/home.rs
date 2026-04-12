@@ -109,7 +109,7 @@ impl HomePage {
     }
 
     pub fn active_section(&self, body: Rect) -> &'static str {
-        let index = active_section_index(self.scroll, slide_height(body));
+        let index = active_section_index(self.scroll, body, slide_height(body));
         HOME_SECTIONS
             .get(index)
             .map(|section| section.id)
@@ -165,14 +165,16 @@ impl HomePage {
 
     pub fn collect_interactive_regions(
         &self,
-        viewport: Rect,
+        _viewport: Rect,
         body: Rect,
         out: &mut Vec<InteractiveRegion>,
     ) {
-        if self.active_section(body) == "hero" {
-            out.push(InteractiveRegion::new(ElementId::SECTION_HERO, viewport).focusable());
-        } else if self.active_section(body) == "demo" {
-            out.push(InteractiveRegion::new(ElementId::SECTION_DEMO, viewport).focusable());
+        let slide_height = slide_height(body);
+        if let Some(hero_rect) = visible_section_rect(body, self.scroll, 0, slide_height) {
+            out.push(InteractiveRegion::new(ElementId::SECTION_HERO, hero_rect).focusable());
+        }
+        if let Some(demo_rect) = visible_section_rect(body, self.scroll, 1, slide_height) {
+            out.push(InteractiveRegion::new(ElementId::SECTION_DEMO, demo_rect).focusable());
         }
     }
 
@@ -185,31 +187,51 @@ impl HomePage {
     }
 
     pub fn demo_property_count(&self) -> usize {
-        1
+        2
     }
 
     pub fn render_demo_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
-        render_demo_inspector(frame, area, selected_property, self.demo_copy_index);
+        render_demo_inspector(
+            frame,
+            area,
+            selected_property,
+            self.demo_copy_index,
+            self.eval_playback_index,
+            self.eval_playback.display_len(),
+        );
     }
 
     pub fn handle_demo_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
-        if selected_property != 0 {
-            return;
-        }
-        match key {
-            KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
-                self.demo_copy_index = (self.demo_copy_index + 1) % DEMO_COPY_OPTIONS.len() as u16;
-            }
-            KeyCode::Char('-') | KeyCode::Left => {
-                self.demo_copy_index = if self.demo_copy_index == 0 {
-                    DEMO_COPY_OPTIONS.len() as u16 - 1
-                } else {
-                    self.demo_copy_index - 1
-                };
-            }
-            KeyCode::Char('r') => {
-                self.demo_copy_index = 0;
-            }
+        match selected_property {
+            0 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.demo_copy_index =
+                        (self.demo_copy_index + 1) % DEMO_COPY_OPTIONS.len() as u16;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.demo_copy_index = if self.demo_copy_index == 0 {
+                        DEMO_COPY_OPTIONS.len() as u16 - 1
+                    } else {
+                        self.demo_copy_index - 1
+                    };
+                }
+                KeyCode::Char('r') => {
+                    self.demo_copy_index = 0;
+                }
+                _ => {}
+            },
+            1 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.advance_eval_playback(1);
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.advance_eval_playback(-1);
+                }
+                KeyCode::Char('r') => {
+                    self.eval_playback_index = 0;
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -320,11 +342,23 @@ fn max_scroll(area: Rect, slide_height: u16) -> u16 {
     document_height(slide_height).saturating_sub(area.height)
 }
 
-fn active_section_index(scroll: u16, slide_height: u16) -> usize {
-    if slide_height == 0 {
+fn active_section_index(scroll: u16, viewport: Rect, slide_height: u16) -> usize {
+    if slide_height == 0 || viewport.height == 0 {
         return 0;
     }
-    (scroll / slide_height).min(HOME_SECTIONS.len().saturating_sub(1) as u16) as usize
+    let mut best_index = 0usize;
+    let mut best_overlap = 0u16;
+
+    for index in 0..HOME_SECTIONS.len() {
+        if let Some(rect) = visible_section_rect(viewport, scroll, index, slide_height) {
+            if rect.height > best_overlap {
+                best_overlap = rect.height;
+                best_index = index;
+            }
+        }
+    }
+
+    best_index
 }
 
 fn wheel_step(delta_y: f32) -> u16 {
@@ -343,5 +377,60 @@ fn blit_scrolled(document: &Buffer, viewport: Rect, scroll: u16, target: &mut Bu
             let source = document[(x, source_y)].clone();
             target[(viewport.x + x, viewport.y + y)] = source;
         }
+    }
+}
+
+fn visible_section_rect(
+    viewport: Rect,
+    scroll: u16,
+    index: usize,
+    slide_height: u16,
+) -> Option<Rect> {
+    let section_top = index as i32 * slide_height as i32 - scroll as i32;
+    let section_bottom = section_top + slide_height as i32;
+    let viewport_top = 0i32;
+    let viewport_bottom = viewport.height as i32;
+
+    let visible_top = section_top.max(viewport_top);
+    let visible_bottom = section_bottom.min(viewport_bottom);
+    if visible_bottom <= visible_top {
+        return None;
+    }
+
+    Some(Rect::new(
+        viewport.x,
+        viewport.y.saturating_add(visible_top as u16),
+        viewport.width,
+        (visible_bottom - visible_top) as u16,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{active_section_index, visible_section_rect};
+    use ratatui::layout::Rect;
+
+    #[test]
+    fn active_section_prefers_largest_visible_overlap() {
+        let viewport = Rect::new(0, 0, 120, 40);
+        let slide_height = 40;
+
+        assert_eq!(active_section_index(0, viewport, slide_height), 0);
+        assert_eq!(active_section_index(39, viewport, slide_height), 1);
+        assert_eq!(active_section_index(40, viewport, slide_height), 1);
+    }
+
+    #[test]
+    fn visible_section_rect_clips_to_viewport() {
+        let viewport = Rect::new(10, 5, 120, 40);
+        let slide_height = 40;
+
+        let hero = visible_section_rect(viewport, 10, 0, slide_height).expect("hero visible");
+        let demo = visible_section_rect(viewport, 10, 1, slide_height).expect("demo visible");
+
+        assert_eq!(hero.y, 5);
+        assert_eq!(hero.height, 30);
+        assert_eq!(demo.y, 35);
+        assert_eq!(demo.height, 10);
     }
 }

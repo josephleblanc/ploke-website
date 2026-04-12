@@ -24,6 +24,34 @@ const TOOL_COLOR: Color = Color::Rgb(106, 227, 153);
 const TOOL_DONE_COLOR: Color = Color::Rgb(91, 214, 129);
 const TOOL_FAIL_COLOR: Color = Color::Rgb(255, 111, 97);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DemoAnchor {
+    Prompt,
+    Graph,
+    Verify,
+}
+
+#[derive(Debug, Clone)]
+pub struct DemoRenderInfo {
+    pub total: usize,
+    pub revealed: usize,
+    pub anchors: Vec<(DemoAnchor, u16)>,
+}
+
+impl DemoRenderInfo {
+    pub fn is_active(&self, anchor: DemoAnchor) -> bool {
+        self.anchors
+            .iter()
+            .any(|(candidate, _)| *candidate == anchor)
+    }
+
+    pub fn anchor_y(&self, anchor: DemoAnchor) -> Option<u16> {
+        self.anchors
+            .iter()
+            .find_map(|(candidate, y)| (*candidate == anchor).then_some(*y))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct EvalPlaybackSource {
     pub task_id: String,
@@ -135,9 +163,18 @@ impl EvalPlaybackRun {
             .import()
     }
 
-    pub fn render_demo(&self, buffer: &mut Buffer, area: Rect, active_index: usize) {
+    pub fn render_demo(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        active_index: usize,
+    ) -> DemoRenderInfo {
         if area.width < 42 || area.height < 14 {
-            return;
+            return DemoRenderInfo {
+                total: 0,
+                revealed: 0,
+                anchors: Vec::new(),
+            };
         }
 
         let outer = Block::new()
@@ -152,21 +189,13 @@ impl EvalPlaybackRun {
         let inner = outer.inner(area);
         outer.render(area, buffer);
 
-        let items = self.display_items();
-        let total = items.len();
-        let active_index = active_index.min(total.saturating_sub(1));
-        let mut start = active_index
-            .saturating_add(1)
-            .saturating_sub(PLAYBACK_WINDOW_ROWS);
-        let mut end = (start + PLAYBACK_WINDOW_ROWS).min(total);
-        if active_index >= end {
-            start = active_index;
-            end = (active_index + 1).min(total);
-        }
-        if end.saturating_sub(start) < PLAYBACK_WINDOW_ROWS {
-            start = end.saturating_sub(PLAYBACK_WINDOW_ROWS);
-        }
-        let window = &items[start..end];
+        let rows = self.demo_rows();
+        let total = rows.len();
+        let revealed = if total == 0 {
+            0
+        } else {
+            active_index.saturating_add(1).min(total)
+        };
         let counts = self.event_counts();
         let tool_count = count_for(&counts, ImportedEventKind::ToolRequested);
         let message_count = count_for(&counts, ImportedEventKind::MessageUpdated);
@@ -216,7 +245,7 @@ impl EvalPlaybackRun {
             Line::from(vec![
                 Span::styled("events ", Style::default().fg(colors::MUTED)),
                 Span::styled(
-                    format!("{}/{}", active_index.saturating_add(1), total),
+                    format!("{}/{}", revealed, total),
                     Style::default().fg(colors::TEXT),
                 ),
                 Span::raw("   "),
@@ -239,14 +268,16 @@ impl EvalPlaybackRun {
             Line::raw(""),
         ];
 
-        if window.is_empty() {
+        let mut anchors = Vec::new();
+        if rows.is_empty() {
             lines.push(Line::from(Span::styled(
                 "No playback events available.",
                 Style::default().fg(colors::MUTED),
             )));
         } else {
-            for (offset, item) in window.iter().enumerate() {
-                let active = offset + 1 == window.len();
+            let mut render_y = inner.y.saturating_add(lines.len() as u16);
+            for (index, row) in rows.iter().take(revealed).enumerate() {
+                let active = index + 1 == revealed;
                 lines.push(Line::from(vec![
                     Span::styled(
                         if active { "> " } else { "  " },
@@ -257,9 +288,9 @@ impl EvalPlaybackRun {
                         }),
                     ),
                     Span::styled(
-                        item.label(),
+                        row.label,
                         Style::default()
-                            .fg(item.color(active))
+                            .fg(if active { colors::TEXT } else { row.color })
                             .add_modifier(if active {
                                 Modifier::BOLD
                             } else {
@@ -268,20 +299,32 @@ impl EvalPlaybackRun {
                     ),
                     Span::raw("  "),
                     Span::styled(
-                        item.text(),
-                        Style::default().fg(if active {
-                            colors::TEXT
-                        } else {
-                            item.color(false)
-                        }),
+                        row.text.as_str(),
+                        Style::default().fg(if active { colors::TEXT } else { row.color }),
                     ),
                 ]));
+                if let Some(anchor) = row.anchor {
+                    anchors.push((anchor, render_y));
+                }
+                render_y = render_y.saturating_add(1);
+                if let Some(detail) = row.detail.as_deref() {
+                    lines.push(Line::from(vec![
+                        Span::raw("     "),
+                        Span::styled(detail, Style::default().fg(colors::MUTED)),
+                    ]));
+                    render_y = render_y.saturating_add(1);
+                }
             }
         }
 
         Paragraph::new(Text::from(lines))
             .wrap(Wrap { trim: true })
             .render(inner, buffer);
+        DemoRenderInfo {
+            total,
+            revealed,
+            anchors,
+        }
     }
 
     fn display_items(&self) -> Vec<Item> {
@@ -294,34 +337,19 @@ impl EvalPlaybackRun {
                     }
                 }
                 ImportedEventKind::ToolRequested => {
-                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
-                    let call_id = field_str(&event.raw_payload, "call_id")
-                        .map(short_id)
-                        .unwrap_or_else(|| "unknown".to_owned());
-                    items.push(Item::Tool(ToolItem {
-                        text: format!("{tool} requested ({call_id})"),
-                        state: ToolState::Requested,
-                    }));
+                    items.push(Item::Tool(tool_requested_item(&event.raw_payload)));
                 }
                 ImportedEventKind::ToolCompleted => {
-                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
-                    let call_id = field_str(&event.raw_payload, "call_id")
-                        .map(short_id)
-                        .unwrap_or_else(|| "unknown".to_owned());
-                    items.push(Item::Tool(ToolItem {
-                        text: format!("{tool} completed ({call_id})"),
-                        state: ToolState::Completed,
-                    }));
+                    items.push(Item::Tool(tool_finished_item(
+                        &event.raw_payload,
+                        ToolState::Completed,
+                    )));
                 }
                 ImportedEventKind::ToolFailed => {
-                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
-                    let call_id = field_str(&event.raw_payload, "call_id")
-                        .map(short_id)
-                        .unwrap_or_else(|| "unknown".to_owned());
-                    items.push(Item::Tool(ToolItem {
-                        text: format!("{tool} failed ({call_id})"),
-                        state: ToolState::Failed,
-                    }));
+                    items.push(Item::Tool(tool_finished_item(
+                        &event.raw_payload,
+                        ToolState::Failed,
+                    )));
                 }
                 ImportedEventKind::LlmRequest => items.push(Item::Note(NoteItem {
                     label: "llm",
@@ -350,7 +378,102 @@ impl EvalPlaybackRun {
                 }
             }
         }
-        items
+        compact_items(items)
+    }
+
+    fn demo_rows(&self) -> Vec<DemoRow> {
+        let items = self.display_items();
+        let mut rows = vec![DemoRow {
+            label: "user",
+            text: format!(
+                "eval {}  {}",
+                self.meta.task_id,
+                self.meta
+                    .issue_title
+                    .as_deref()
+                    .unwrap_or("unknown issue title")
+            ),
+            detail: Some("benchmark task loaded from a recorded eval run".to_owned()),
+            color: MESSAGE_COLOR,
+            anchor: None,
+        }];
+
+        if let Some(detail) = self.prompt_seed_detail() {
+            rows.push(DemoRow {
+                label: "prompt",
+                text: "initial context assembled".to_owned(),
+                detail: Some(detail),
+                color: colors::ACCENT,
+                anchor: Some(DemoAnchor::Prompt),
+            });
+        }
+
+        if let Some(text) = first_assistant_line(&items, "Let me understand the issue") {
+            rows.push(DemoRow {
+                label: "assistant",
+                text,
+                detail: None,
+                color: MESSAGE_COLOR,
+                anchor: None,
+            });
+        }
+
+        if let Some(row) = first_tool_row(&items, |text| text.starts_with("read_file requested")) {
+            rows.push(row);
+        }
+        if let Some(row) = first_tool_row(&items, |text| text.starts_with("read_file completed")) {
+            rows.push(row);
+        }
+        if let Some(text) = first_assistant_line(&items, "The file was truncated") {
+            rows.push(DemoRow {
+                label: "assistant",
+                text,
+                detail: None,
+                color: MESSAGE_COLOR,
+                anchor: None,
+            });
+        }
+        if let Some(row) = first_tool_row(&items, |text| {
+            text.starts_with("request_code_context requested")
+        }) {
+            rows.push(DemoRow {
+                anchor: Some(DemoAnchor::Graph),
+                ..row
+            });
+        }
+        if let Some(row) = first_tool_row(&items, |text| {
+            text.starts_with("request_code_context completed")
+        }) {
+            rows.push(row);
+        }
+        if let Some(text) = first_assistant_line(&items, "Looking at the `replace_all` method") {
+            rows.push(DemoRow {
+                label: "assistant",
+                text,
+                detail: None,
+                color: MESSAGE_COLOR,
+                anchor: None,
+            });
+        }
+        if let Some(row) = first_tool_row(&items, |text| text.starts_with("cargo requested")) {
+            rows.push(DemoRow {
+                anchor: Some(DemoAnchor::Verify),
+                ..row
+            });
+        }
+        if let Some(row) = first_tool_row(&items, |text| text.starts_with("cargo completed")) {
+            rows.push(row);
+        }
+
+        rows
+    }
+
+    fn prompt_seed_detail(&self) -> Option<String> {
+        self.events.iter().find_map(|event| {
+            (event.kind == ImportedEventKind::LlmPromptConstructed)
+                .then(|| prompt_seed_detail(&event.raw_payload))
+                .flatten()
+        })
     }
 }
 
@@ -395,6 +518,13 @@ impl Item {
             Self::Tool(item) => &item.text,
             Self::Note(item) => &item.text,
             Self::Debug(text) => text,
+        }
+    }
+
+    fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Tool(item) => item.detail.as_deref(),
+            _ => None,
         }
     }
 
@@ -449,6 +579,16 @@ impl Role {
 struct ToolItem {
     text: String,
     state: ToolState,
+    detail: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct DemoRow {
+    label: &'static str,
+    text: String,
+    detail: Option<String>,
+    color: Color,
+    anchor: Option<DemoAnchor>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -676,17 +816,28 @@ fn is_curated_message_event(event: &ImportedEvalEvent) -> bool {
 }
 
 fn item_from_message_snapshot(payload: &Value) -> Option<MessageItem> {
-    let role = role_from_str(field_str(payload, "kind")?);
+    let kind = field_str(payload, "kind")?;
+    if matches!(kind, "user" | "tool" | "sysInfo") {
+        return None;
+    }
+    let role = role_from_str(kind);
     let status = field_str(payload, "status").unwrap_or("Unknown");
     let preview = field_str(payload, "content_preview").unwrap_or("content unavailable");
     Some(MessageItem {
         role,
-        text: format!("{status}: {}", trim_preview(preview)),
+        text: format!("{status}: {}", summarize_message_content(role, preview)),
     })
 }
 
 fn item_from_debug_command(payload: &Value) -> Option<Item> {
     let text = payload.as_str()?;
+    if text.starts_with("AddUserMessage {") {
+        let content = quoted_field(text, "content: ")?;
+        return Some(Item::Message(MessageItem {
+            role: Role::User,
+            text: trim_preview(&content),
+        }));
+    }
     if text.starts_with("UpdateMessage {") {
         let content = quoted_field(text, "content: Some(")?;
         let status = bare_field(text, "status: Some(").unwrap_or("Completed");
@@ -707,7 +858,7 @@ fn item_from_debug_command(payload: &Value) -> Option<Item> {
         let content = quoted_field(text, "msg: ")?;
         return Some(Item::Message(MessageItem {
             role: Role::Tool,
-            text: trim_preview(&content),
+            text: summarize_message_content(Role::Tool, &content),
         }));
     }
     if text.starts_with("UpdateContextTokens {") {
@@ -724,6 +875,81 @@ fn role_from_str(value: &str) -> Role {
         "system" | "System" => Role::System,
         _ => Role::Other,
     }
+}
+
+fn summarize_message_content(role: Role, content: &str) -> String {
+    match role {
+        Role::Tool => summarize_tool_content(content),
+        _ => trim_preview(content),
+    }
+}
+
+fn summarize_tool_content(content: &str) -> String {
+    let Ok(value) = serde_json::from_str::<Value>(content) else {
+        return trim_preview(content);
+    };
+    if let Some(tool) = value.get("tool").and_then(Value::as_str) {
+        if let Some(message) = value.get("message").and_then(Value::as_str) {
+            return format!("{tool}: {}", trim_preview(message));
+        }
+    }
+    if let Some(summary) = value.get("summary").and_then(Value::as_str) {
+        return trim_preview(summary);
+    }
+    if let Some(search_term) = value.get("search_term").and_then(Value::as_str) {
+        let returned = value
+            .get("context")
+            .and_then(Value::as_array)
+            .map(|items| items.len())
+            .unwrap_or(0);
+        return format!(
+            "context: {} snippets for {}",
+            returned,
+            trim_preview(search_term)
+        );
+    }
+    if let Some(command) = value.get("command").and_then(Value::as_str) {
+        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(true);
+        return if ok {
+            format!("cargo {command}: ok")
+        } else {
+            format!("cargo {command}: failed")
+        };
+    }
+    if let Some(staged) = value.get("staged").and_then(Value::as_u64) {
+        let files = value
+            .get("files")
+            .and_then(Value::as_array)
+            .map(|items| items.len())
+            .unwrap_or(1);
+        return format!("edit staged: {staged} across {files} file(s)");
+    }
+    if let Some(applied) = value.get("applied").and_then(Value::as_u64) {
+        let files = value
+            .get("results")
+            .and_then(Value::as_array)
+            .map(|items| items.len())
+            .unwrap_or(1);
+        return format!("edit applied: {applied} across {files} file(s)");
+    }
+    if let Some(path) = value.get("file_path").and_then(Value::as_str) {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let truncated = value
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(true);
+        if ok {
+            if truncated {
+                return format!("result: {file} (truncated)");
+            }
+            return format!("result: {file}");
+        }
+    }
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        return format!("error: {}", trim_preview(error));
+    }
+    trim_preview(content)
 }
 
 fn field_str<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
@@ -857,6 +1083,273 @@ fn short_id(value: &str) -> String {
     } else {
         prefix
     }
+}
+
+fn compact_items(items: Vec<Item>) -> Vec<Item> {
+    let mut compact = Vec::with_capacity(items.len());
+    for item in items {
+        let is_duplicate = compact
+            .last()
+            .is_some_and(|previous| same_visible_item(previous, &item))
+            || is_recent_message_repeat(&compact, &item);
+        if !is_duplicate {
+            compact.push(item);
+        }
+    }
+    compact
+}
+
+fn same_visible_item(left: &Item, right: &Item) -> bool {
+    left.label() == right.label() && left.text() == right.text() && left.detail() == right.detail()
+}
+
+fn is_recent_message_repeat(existing: &[Item], candidate: &Item) -> bool {
+    let Item::Message(message) = candidate else {
+        return false;
+    };
+    existing.iter().rev().take(4).any(|prior| match prior {
+        Item::Message(previous) => {
+            previous.role.label() == message.role.label()
+                && message_body(&previous.text) == message_body(&message.text)
+        }
+        _ => false,
+    })
+}
+
+fn message_body(value: &str) -> &str {
+    value
+        .split_once(": ")
+        .map(|(_, body)| body)
+        .unwrap_or(value)
+}
+
+fn first_assistant_line(items: &[Item], needle: &str) -> Option<String> {
+    items.iter().find_map(|item| match item {
+        Item::Message(message)
+            if matches!(message.role, Role::Assistant) && message.text.contains(needle) =>
+        {
+            Some(message_body(&message.text).to_owned())
+        }
+        _ => None,
+    })
+}
+
+fn first_tool_row(items: &[Item], predicate: impl Fn(&str) -> bool) -> Option<DemoRow> {
+    items.iter().find_map(|item| match item {
+        Item::Tool(tool) if predicate(&tool.text) => Some(DemoRow {
+            label: tool.state.label(),
+            text: tool.text.clone(),
+            detail: tool.detail.clone(),
+            color: tool.state.color(),
+            anchor: None,
+        }),
+        _ => None,
+    })
+}
+
+fn prompt_seed_detail(payload: &Value) -> Option<String> {
+    let text = payload.as_str()?;
+    let files = bare_field(text, "files: ");
+    let parts = bare_field(text, "parts: ");
+    let tokens = bare_field(text, "total_tokens: ");
+    Some(match (files, parts, tokens) {
+        (Some(files), Some(parts), Some(tokens)) => {
+            format!("hybrid retrieval seeded {parts} snippets across {files} files ({tokens} tok)")
+        }
+        (Some(files), Some(parts), None) => {
+            format!("hybrid retrieval seeded {parts} snippets across {files} files")
+        }
+        _ => "hybrid dense + sparse retrieval seeded the first prompt".to_owned(),
+    })
+}
+
+fn tool_requested_item(payload: &Value) -> ToolItem {
+    let tool = field_str(payload, "tool").unwrap_or("tool");
+    let call_id = field_str(payload, "call_id")
+        .map(short_id)
+        .unwrap_or_else(|| "unknown".to_owned());
+    ToolItem {
+        text: format!("{tool} requested ({call_id})"),
+        state: ToolState::Requested,
+        detail: summarize_tool_request_detail(tool, payload),
+    }
+}
+
+fn tool_finished_item(payload: &Value, state: ToolState) -> ToolItem {
+    let tool = field_str(payload, "tool").unwrap_or("tool");
+    let call_id = field_str(payload, "call_id")
+        .map(short_id)
+        .unwrap_or_else(|| "unknown".to_owned());
+    let detail = payload
+        .get("ui_payload")
+        .and_then(summarize_tool_ui_payload)
+        .or_else(|| {
+            payload
+                .get(if matches!(state, ToolState::Failed) {
+                    "error"
+                } else {
+                    "content"
+                })
+                .and_then(Value::as_str)
+                .map(summarize_tool_content)
+        });
+    ToolItem {
+        text: format!("{tool} {} ({call_id})", state.verb()),
+        state,
+        detail,
+    }
+}
+
+fn summarize_tool_request_detail(tool: &str, payload: &Value) -> Option<String> {
+    let args = payload.get("arguments")?.as_str()?;
+    let value = serde_json::from_str::<Value>(args).ok()?;
+    match tool {
+        "request_code_context" => {
+            let search = value.get("search_term").and_then(Value::as_str)?;
+            let budget = value.get("token_budget").and_then(Value::as_u64);
+            Some(match budget {
+                Some(tokens) => format!("query: {} | budget: {} tok", trim_preview(search), tokens),
+                None => format!("query: {}", trim_preview(search)),
+            })
+        }
+        "code_item_lookup" => {
+            let item = value
+                .get("item_name")
+                .and_then(Value::as_str)
+                .unwrap_or("item");
+            let module = value.get("module_path").and_then(Value::as_str);
+            let file = value
+                .get("file_path")
+                .and_then(Value::as_str)
+                .map(short_path);
+            Some(match (module, file) {
+                (Some(module), Some(file)) => format!("{module}::{item} in {file}"),
+                (Some(module), None) => format!("{module}::{item}"),
+                (None, Some(file)) => format!("{item} in {file}"),
+                (None, None) => item.to_owned(),
+            })
+        }
+        "apply_code_edit" => {
+            let edits = value.get("edits")?.as_array()?;
+            let first = edits.first()?;
+            let canon = first.get("canon").and_then(Value::as_str);
+            let file = first.get("file").and_then(Value::as_str).map(short_path);
+            Some(match (canon, file) {
+                (Some(canon), Some(file)) => format!("target: {canon} in {file}"),
+                (Some(canon), None) => format!("target: {canon}"),
+                (None, Some(file)) => format!("target: {file}"),
+                (None, None) => "target: code item".to_owned(),
+            })
+        }
+        "non_semantic_patch" => {
+            let patches = value.get("patches")?.as_array()?;
+            let first = patches.first()?;
+            let file = first.get("file").and_then(Value::as_str).map(short_path)?;
+            Some(format!("patch: {file}"))
+        }
+        "read_file" => {
+            let file = value
+                .get("file_path")
+                .or_else(|| value.get("path"))
+                .and_then(Value::as_str)
+                .map(short_path)?;
+            let start = value.get("start_line").and_then(Value::as_u64);
+            let end = value.get("end_line").and_then(Value::as_u64);
+            Some(match (start, end) {
+                (Some(start), Some(end)) => format!("{file} lines {start}-{end}"),
+                _ => file,
+            })
+        }
+        "cargo" => {
+            let command = value
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or("check");
+            let package = value.get("package").and_then(Value::as_str);
+            Some(match package {
+                Some(package) => format!("cargo {command} -p {package}"),
+                None => format!("cargo {command}"),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn summarize_tool_ui_payload(payload: &Value) -> Option<String> {
+    if let Some(tool) = payload.get("tool").and_then(Value::as_str) {
+        match tool {
+            "request_code_context" => {
+                let search = field_value(payload, "search_term")?;
+                let returned =
+                    field_value(payload, "returned").or_else(|| field_value(payload, "top_k"));
+                return Some(match returned {
+                    Some(count) => {
+                        format!("resolved {count} snippets for {}", trim_preview(&search))
+                    }
+                    None => format!("resolved context for {}", trim_preview(&search)),
+                });
+            }
+            "code_item_lookup" => {
+                return payload
+                    .get("error")
+                    .and_then(|value| value.get("user"))
+                    .and_then(Value::as_str)
+                    .map(trim_preview);
+            }
+            "cargo" => {
+                let command = field_value(payload, "command").unwrap_or_else(|| "check".to_owned());
+                let errors = field_value(payload, "errors").unwrap_or_else(|| "0".to_owned());
+                let warnings = field_value(payload, "warnings").unwrap_or_else(|| "0".to_owned());
+                return Some(format!(
+                    "cargo {command}: {errors} errors, {warnings} warnings"
+                ));
+            }
+            "apply_code_edit" | "non_semantic_patch" => {
+                let status = field_value(payload, "status").unwrap_or_else(|| "pending".to_owned());
+                let files = field_value(payload, "files").unwrap_or_else(|| "1".to_owned());
+                let edits = field_value(payload, "applied")
+                    .or_else(|| field_value(payload, "staged"))
+                    .unwrap_or_else(|| "1".to_owned());
+                return Some(format!("{status}: {edits} edit(s) across {files} file(s)"));
+            }
+            _ => {}
+        }
+    }
+    payload
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(trim_preview)
+}
+
+fn field_value(payload: &Value, key: &str) -> Option<String> {
+    let fields = payload.get("fields")?.as_array()?;
+    fields.iter().find_map(|field| {
+        let name = field.get("name").and_then(Value::as_str)?;
+        if name == key {
+            field
+                .get("value")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        } else {
+            None
+        }
+    })
+}
+
+fn short_path(value: &str) -> String {
+    let marker = "/repos/";
+    if let Some((_, tail)) = value.split_once(marker) {
+        let mut parts = tail.splitn(2, '/');
+        let _repo = parts.next();
+        if let Some(rest) = parts.next() {
+            return rest.to_owned();
+        }
+    }
+    value
+        .strip_prefix("/home/brasides/.ploke-eval/repos/BurntSushi/ripgrep/")
+        .or_else(|| value.strip_prefix("/home/brasides/code/ploke-dev/"))
+        .unwrap_or(value)
+        .to_owned()
 }
 
 #[cfg(test)]

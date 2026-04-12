@@ -214,6 +214,15 @@ impl SiteApp {
                 self.handle_inspector_key(key_event);
             }
             InputEvent::Mouse(mouse_event)
+                if target == Some(ElementId::SECTION_DEMO)
+                    && mouse_event.event == MouseEventKind::Pressed =>
+            {
+                self.selected = None;
+                self.inspector_property = 0;
+                self.home
+                    .handle_input(InputEvent::Mouse(mouse_event), target);
+            }
+            InputEvent::Mouse(mouse_event)
                 if target.is_some_and(|id| self.is_inspectable(id))
                     && mouse_event.event == MouseEventKind::Pressed =>
             {

@@ -416,7 +416,9 @@ impl<S: HeaderNavScope> HeaderButton<S> {
 
     fn is_active(&self, active_section: &str) -> bool {
         match self.activation {
-            NavActivation::Product => active_section != "evals" && active_section != "cta",
+            NavActivation::Product => {
+                matches!(active_section, "hero" | "explanation" | "more-info")
+            }
             NavActivation::Section(section) => active_section == section,
             NavActivation::Never => false,
         }

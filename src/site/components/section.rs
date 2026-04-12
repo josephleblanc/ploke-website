@@ -1,13 +1,15 @@
 use ratatui::{
     buffer::Buffer,
-    layout::Alignment,
-    layout::Rect,
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget, Wrap},
 };
 
-use crate::{site::components::eval_playback::EvalPlaybackRun, ui::chrome::colors};
+use crate::{
+    site::components::eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
+    ui::chrome::colors,
+};
 
 #[derive(Clone, Copy)]
 pub struct HomeSection {
@@ -21,24 +23,108 @@ pub struct HomeSection {
 pub struct DemoCopy {
     pub label: &'static str,
     pub body: &'static str,
+    pub callouts: &'static [DemoCallout],
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DemoCallout {
+    pub anchor: DemoAnchor,
+    pub title: &'static str,
+    pub body: &'static str,
+}
+
+const CALLOUTS_CONTRAST: &[DemoCallout] = &[
+    DemoCallout {
+        anchor: DemoAnchor::Prompt,
+        title: "Seed the prompt",
+        body: "The run starts with a seeded prompt, not an empty context window. Hybrid dense + sparse retrieval gives the model a starting neighborhood before graph traversal begins.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Graph,
+        title: "Expand through graph links",
+        body: "Not flat nearest chunks. Pull related definitions and neighbors into view, then follow the structure the codebase already has.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Verify,
+        title: "Verify with bounded checks",
+        body: "Not open-ended shell drift. Run focused checks after the edit lands so the loop closes with legible verification.",
+    },
+];
+
+const CALLOUTS_EFFICIENCY: &[DemoCallout] = &[
+    DemoCallout {
+        anchor: DemoAnchor::Prompt,
+        title: "Seed before reading",
+        body: "The agent still opens files, but code-item resolution shortens the path to the right symbol before broad reading starts.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Graph,
+        title: "Context with fewer retries",
+        body: "Graph-linked context reduces the usual loop of broad search, over-reading, and another broad search when the first guess misses.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Verify,
+        title: "Checks stay focused",
+        body: "The agent still validates in the normal way, but the earlier retrieval and edit steps are better informed before checks run.",
+    },
+];
+
+const CALLOUTS_GRAPH: &[DemoCallout] = &[
+    DemoCallout {
+        anchor: DemoAnchor::Prompt,
+        title: "Prompt with identity",
+        body: "A symbol lookup carries item identity. It is different from searching for a token and hoping the right occurrence is nearby.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Graph,
+        title: "Edges explain why this file",
+        body: "Graph edges make the jump from one item to a related item explicit, which generic retrieval usually leaves implicit.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Verify,
+        title: "The same job, different substrate",
+        body: "The point is not a novel agent workflow. The point is a better codebase substrate for the workflow people already expect.",
+    },
+];
+
+const CALLOUTS_PROOF: &[DemoCallout] = &[
+    DemoCallout {
+        anchor: DemoAnchor::Prompt,
+        title: "Real eval seed",
+        body: "The left rail is derived from the full raw artifact. The boxes on the right are an explanation layer, not synthetic events.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Graph,
+        title: "Separate generic from Ploke-specific",
+        body: "Reading files and running checks are generic. Code-item lookup, graph edges, and structured context are the differentiators.",
+    },
+    DemoCallout {
+        anchor: DemoAnchor::Verify,
+        title: "Keep raw and interpreted views linked",
+        body: "A good demo should always let us compare the explanatory view to the underlying trace so the story stays honest.",
+    },
+];
 
 pub const DEMO_COPY_OPTIONS: [DemoCopy; 4] = [
     DemoCopy {
         label: "contrast",
         body: "Same workflow, better substrate: structured code items and graph links replace grep-heavy guesswork.",
+        callouts: CALLOUTS_CONTRAST,
     },
     DemoCopy {
         label: "efficiency",
         body: "The agent is still reading, editing, and checking, but Ploke shortens the path by resolving code structure first.",
+        callouts: CALLOUTS_EFFICIENCY,
     },
     DemoCopy {
         label: "graph",
         body: "This run surfaces where graph context helps most: symbol resolution, neighbor expansion, and structure-aware edits.",
+        callouts: CALLOUTS_GRAPH,
     },
     DemoCopy {
         label: "proof",
         body: "Watch the raw eval record, then compare which moments are generic agent behavior versus Ploke-specific graph assistance.",
+        callouts: CALLOUTS_PROOF,
     },
 ];
 
@@ -153,26 +239,28 @@ pub fn render_demo_section(
         return;
     }
 
+    let copy = demo_copy(copy_index);
     let content = Rect::new(
         area.x.saturating_add(4),
         area.y.saturating_add(2),
         area.width.saturating_sub(8),
         area.height.saturating_sub(5),
     );
-    let header_height = 5;
-    let header = Rect::new(
-        content.x,
-        content.y,
-        content.width,
-        content.height.min(header_height),
-    );
-    let playback_y = header.y.saturating_add(header.height).saturating_add(1);
-    let playback_height = content
-        .height
-        .saturating_sub(header.height)
-        .saturating_sub(1)
-        .max(8);
-    let playback_rect = Rect::new(content.x, playback_y, content.width, playback_height);
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(7), Constraint::Min(12)])
+        .split(content);
+    let lower = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(54),
+            Constraint::Length(7),
+            Constraint::Percentage(39),
+        ])
+        .split(layout[1]);
+    let playback_rect = lower[0];
+    let connector_rect = lower[1];
+    let notes_rect = lower[2];
 
     Paragraph::new(Text::from(vec![
         Line::from(vec![Span::styled(
@@ -196,21 +284,26 @@ pub fn render_demo_section(
         Line::from(vec![
             Span::styled("copy ", Style::default().fg(colors::ACCENT)),
             Span::styled(
-                format!("[{}] ", demo_copy(copy_index).label),
+                format!("[{}] ", copy.label),
                 Style::default()
                     .fg(colors::TEXT)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(
-                demo_copy(copy_index).body,
-                Style::default().fg(colors::TEXT),
-            ),
+            Span::styled(copy.body, Style::default().fg(colors::TEXT)),
         ]),
     ]))
     .wrap(Wrap { trim: true })
-    .render(header, buffer);
+    .render(layout[0], buffer);
 
-    playback.render_demo(buffer, playback_rect, playback_index);
+    let demo_info = playback.render_demo(buffer, playback_rect, playback_index);
+    render_demo_callouts(buffer, notes_rect, copy.callouts, &demo_info);
+    render_demo_connectors(
+        buffer,
+        connector_rect,
+        notes_rect,
+        copy.callouts,
+        &demo_info,
+    );
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));
@@ -223,13 +316,152 @@ pub fn render_demo_section(
     }
 }
 
+fn render_demo_callouts(
+    buffer: &mut Buffer,
+    area: Rect,
+    callouts: &[DemoCallout],
+    demo_info: &DemoRenderInfo,
+) {
+    if area.width < 24 || area.height < 8 {
+        return;
+    }
+
+    let box_height = 7;
+    let gap = 2;
+    let total_height =
+        callouts.len() as u16 * box_height + callouts.len().saturating_sub(1) as u16 * gap;
+    let top_inset = area.height.saturating_sub(total_height) / 2;
+    let mut y = area.y.saturating_add(top_inset);
+    for callout in callouts {
+        let remaining = area.y.saturating_add(area.height).saturating_sub(y);
+        if remaining < 4 {
+            break;
+        }
+        let height = box_height.min(remaining);
+        let rect = Rect::new(area.x, y, area.width, height);
+        let active = demo_info.is_active(callout.anchor);
+        let title_style = if active {
+            Style::default()
+                .fg(colors::ACCENT)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(colors::MUTED)
+        };
+        let body_style = if active {
+            Style::default().fg(colors::TEXT)
+        } else {
+            Style::default().fg(colors::MUTED)
+        };
+        let mut lines = vec![
+            Line::from(Span::styled(callout.title, title_style)),
+            Line::raw(""),
+        ];
+        lines.extend(
+            callout
+                .body
+                .split('\n')
+                .map(|line| Line::from(Span::styled(line, body_style))),
+        );
+        Paragraph::new(Text::from(lines))
+            .block(
+                Block::bordered()
+                    .border_style(Style::default().fg(if active {
+                        colors::ACCENT
+                    } else {
+                        colors::BORDER
+                    }))
+                    .style(Style::default().bg(colors::PANEL)),
+            )
+            .wrap(Wrap { trim: true })
+            .render(rect, buffer);
+        y = y.saturating_add(height).saturating_add(gap);
+    }
+}
+
+fn render_demo_connectors(
+    buffer: &mut Buffer,
+    area: Rect,
+    notes_rect: Rect,
+    callouts: &[DemoCallout],
+    demo_info: &DemoRenderInfo,
+) {
+    if area.width < 3 || area.height < 3 {
+        return;
+    }
+
+    let box_height = 7;
+    let gap = 2;
+    let total_height =
+        callouts.len() as u16 * box_height + callouts.len().saturating_sub(1) as u16 * gap;
+    let top_inset = notes_rect.height.saturating_sub(total_height) / 2;
+    let mut note_y = notes_rect.y.saturating_add(top_inset);
+
+    for callout in callouts {
+        let remaining = notes_rect
+            .y
+            .saturating_add(notes_rect.height)
+            .saturating_sub(note_y);
+        if remaining < 4 {
+            break;
+        }
+        let height = box_height.min(remaining);
+        let center_y = note_y.saturating_add(height / 2);
+        if let Some(anchor_y) = demo_info.anchor_y(callout.anchor) {
+            let connector_x = area.x.saturating_add(area.width / 2);
+            let start_x = area.x;
+            let end_x = area.x.saturating_add(area.width.saturating_sub(1));
+            let stroke = if demo_info.is_active(callout.anchor) {
+                colors::ACCENT
+            } else {
+                colors::BORDER
+            };
+
+            for x in start_x..=end_x {
+                draw_connector(buffer, x, anchor_y, '─', stroke);
+            }
+
+            let vertical_start = anchor_y.min(center_y);
+            let vertical_end = anchor_y.max(center_y);
+            for y in vertical_start..=vertical_end {
+                draw_connector(buffer, connector_x, y, '│', stroke);
+            }
+
+            draw_connector(
+                buffer,
+                connector_x,
+                anchor_y,
+                if center_y >= anchor_y { '┐' } else { '┘' },
+                stroke,
+            );
+            draw_connector(
+                buffer,
+                end_x,
+                center_y,
+                if center_y >= anchor_y { '└' } else { '┌' },
+                stroke,
+            );
+        }
+        note_y = note_y.saturating_add(height).saturating_add(gap);
+    }
+}
+
+fn draw_connector(buffer: &mut Buffer, x: u16, y: u16, ch: char, color: ratatui::style::Color) {
+    if let Some(cell) = buffer.cell_mut((x, y)) {
+        cell.set_char(ch);
+        cell.set_fg(color);
+    }
+}
+
 pub fn render_demo_inspector(
     frame: &mut ratatui::Frame,
     area: Rect,
     selected_property: usize,
     copy_index: u16,
+    playback_index: usize,
+    playback_total: usize,
 ) {
-    let selected = selected_property == 0;
+    let copy_selected = selected_property == 0;
+    let playback_selected = selected_property == 1;
     let option = demo_copy(copy_index);
     let lines = vec![
         Line::from(vec![
@@ -245,7 +477,7 @@ pub fn render_demo_inspector(
         ]),
         Line::raw(""),
         Line::from(vec![
-            if selected {
+            if copy_selected {
                 Span::styled(">", Style::default().fg(colors::ACCENT))
             } else {
                 Span::styled(" ", Style::default().fg(colors::MUTED))
@@ -253,7 +485,7 @@ pub fn render_demo_inspector(
             Span::styled(" copy ", Style::default().fg(colors::TEXT)),
             Span::styled(
                 copy_index.to_string(),
-                if selected {
+                if copy_selected {
                     Style::default()
                         .fg(colors::BG)
                         .bg(colors::ACCENT)
@@ -264,6 +496,32 @@ pub fn render_demo_inspector(
             ),
             Span::styled(
                 format!("  [0..{}]", DEMO_COPY_OPTIONS.len() - 1),
+                Style::default().fg(colors::MUTED),
+            ),
+        ]),
+        Line::from(vec![
+            if playback_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" step ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                playback_index
+                    .saturating_add(1)
+                    .min(playback_total)
+                    .to_string(),
+                if playback_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+            Span::styled(
+                format!("  [1..{}]", playback_total.max(1)),
                 Style::default().fg(colors::MUTED),
             ),
         ]),
