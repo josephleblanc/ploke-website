@@ -44,6 +44,31 @@ struct DemoCalloutLayout {
     rect: Rect,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct DemoNoteTuning {
+    pub inset_dx: i16,
+    pub y_offset: i16,
+    pub width_delta: i16,
+    pub hint: RouteHint,
+}
+
+impl DemoNoteTuning {
+    pub const fn new(inset_dx: i16, y_offset: i16, width_delta: i16, hint: RouteHint) -> Self {
+        Self {
+            inset_dx,
+            y_offset,
+            width_delta,
+            hint,
+        }
+    }
+}
+
+pub const DEMO_NOTE_TUNINGS_DEFAULT: [DemoNoteTuning; 3] = [
+    DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
+    DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
+    DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
+];
+
 pub const DEMO_CONNECTOR_STYLES: [ConnectorStyle; 4] = [
     ConnectorStyle::Box,
     ConnectorStyle::Dotted,
@@ -252,6 +277,7 @@ pub fn render_demo_section(
     copy_index: u16,
     connector_style: ConnectorStyle,
     playback_index: usize,
+    note_tunings: &[DemoNoteTuning],
     has_next: bool,
 ) {
     if area.width < 8 || area.height < 6 {
@@ -315,13 +341,14 @@ pub fn render_demo_section(
     .render(layout[0], buffer);
 
     let demo_info = playback.render_demo(buffer, playback_rect, playback_index);
-    render_demo_callouts(buffer, notes_rect, copy.callouts, &demo_info);
+    render_demo_callouts(buffer, notes_rect, copy.callouts, note_tunings, &demo_info);
     render_demo_connectors(
         buffer,
         connector_rect,
         playback_rect,
         notes_rect,
         copy.callouts,
+        note_tunings,
         &demo_info,
         connector_style,
     );
@@ -341,13 +368,14 @@ fn render_demo_callouts(
     buffer: &mut Buffer,
     area: Rect,
     callouts: &[DemoCallout],
+    note_tunings: &[DemoNoteTuning],
     demo_info: &DemoRenderInfo,
 ) {
     if area.width < 24 || area.height < 8 {
         return;
     }
 
-    let layouts = demo_callout_layouts(area, callouts.len());
+    let layouts = demo_callout_layouts(area, callouts.len(), note_tunings);
     for (callout, layout) in callouts.iter().zip(layouts.iter()) {
         let rect = layout.rect;
         let active = demo_info.is_active(callout.anchor);
@@ -394,6 +422,7 @@ fn render_demo_connectors(
     playback_rect: Rect,
     notes_rect: Rect,
     callouts: &[DemoCallout],
+    note_tunings: &[DemoNoteTuning],
     demo_info: &DemoRenderInfo,
     style: ConnectorStyle,
 ) {
@@ -401,7 +430,7 @@ fn render_demo_connectors(
         return;
     }
 
-    let layouts = demo_callout_layouts(notes_rect, callouts.len());
+    let layouts = demo_callout_layouts(notes_rect, callouts.len(), note_tunings);
     let mut items = Vec::with_capacity(layouts.len());
     for (index, layout) in layouts.iter().enumerate() {
         items.push(AnnotationItem {
@@ -418,11 +447,14 @@ fn render_demo_connectors(
 
     let mut links = Vec::new();
     for (index, callout) in callouts.iter().enumerate() {
-        if demo_info.anchor_y(callout.anchor).is_some() {
+        if demo_info.anchor_point(callout.anchor).is_some() {
             links.push(AnnotationLink {
                 from: DemoTarget::Playback(callout.anchor),
                 to: DemoTarget::Note(index),
-                hint: RouteHint::HorizontalFirst,
+                hint: note_tunings
+                    .get(index)
+                    .map(|tuning| tuning.hint)
+                    .unwrap_or(RouteHint::HorizontalFirst),
                 style,
                 active: demo_info.is_active(callout.anchor),
                 priority: index as u16,
@@ -436,23 +468,19 @@ fn render_demo_connectors(
         blocked: layouts.iter().map(|layout| layout.rect).collect(),
     };
     let bound = bind_graph(&graph, |target, items| match *target {
-        DemoTarget::Playback(anchor) => demo_info.anchor_y(anchor).map(|y| Anchor {
-            x: playback_rect
-                .x
-                .saturating_add(playback_rect.width.saturating_sub(2)),
+        DemoTarget::Playback(anchor) => demo_info.anchor_point(anchor).map(|(x, y)| Anchor {
+            x,
             y,
             side: AnchorSide::Right,
         }),
         DemoTarget::Note(index) => items.get(index).map(|item| Anchor {
-            x: item.rect.x,
+            x: item.rect.x.saturating_sub(1),
             y: item.rect.y.saturating_add(item.rect.height / 2),
             side: AnchorSide::Left,
         }),
     });
     let mut surface = area;
-    surface.x = playback_rect
-        .x
-        .saturating_add(playback_rect.width.saturating_sub(2));
+    surface.x = playback_rect.x.saturating_add(2);
     surface.width = notes_rect
         .x
         .saturating_add(notes_rect.width)
@@ -461,7 +489,11 @@ fn render_demo_connectors(
     paint_routed(buffer, &routed);
 }
 
-fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
+fn demo_callout_layouts(
+    area: Rect,
+    count: usize,
+    note_tunings: &[DemoNoteTuning],
+) -> Vec<DemoCalloutLayout> {
     if count == 0 || area.width < 20 || area.height < 8 {
         return Vec::new();
     }
@@ -475,12 +507,21 @@ fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
     let width_pattern = [34_u16, 39_u16, 33_u16];
 
     let mut layouts = Vec::with_capacity(count);
-    let mut y = area.y.saturating_add(top_inset);
+    let mut cursor_y = area.y.saturating_add(top_inset);
     for index in 0..count {
-        let width = width_pattern[index % width_pattern.len()]
-            .min(area.width)
-            .max(24);
-        let inset = inset_pattern[index % inset_pattern.len()].min(max_inset);
+        let tuning = note_tunings
+            .get(index)
+            .copied()
+            .unwrap_or(DEMO_NOTE_TUNINGS_DEFAULT[index % DEMO_NOTE_TUNINGS_DEFAULT.len()]);
+        let width = (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
+            .clamp(24, area.width as i16) as u16;
+        let inset = (inset_pattern[index % inset_pattern.len()] as i16 + tuning.inset_dx)
+            .clamp(0, max_inset as i16) as u16;
+        let y = (cursor_y as i16 + tuning.y_offset).clamp(
+            area.y as i16,
+            area.y
+                .saturating_add(area.height.saturating_sub(box_height)) as i16,
+        ) as u16;
         let rect = Rect::new(
             area.x.saturating_add(inset),
             y,
@@ -488,7 +529,7 @@ fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
             box_height.min(area.y.saturating_add(area.height).saturating_sub(y)),
         );
         layouts.push(DemoCalloutLayout { rect });
-        y = y.saturating_add(box_height).saturating_add(gap);
+        cursor_y = cursor_y.saturating_add(box_height).saturating_add(gap);
     }
     layouts
 }
@@ -501,10 +542,17 @@ pub fn render_demo_inspector(
     connector_style_index: u16,
     playback_index: usize,
     playback_total: usize,
+    note_index: u16,
+    note_tuning: DemoNoteTuning,
 ) {
     let copy_selected = selected_property == 0;
     let connector_selected = selected_property == 1;
-    let playback_selected = selected_property == 2;
+    let note_selected = selected_property == 2;
+    let note_x_selected = selected_property == 3;
+    let note_y_selected = selected_property == 4;
+    let note_w_selected = selected_property == 5;
+    let note_hint_selected = selected_property == 6;
+    let playback_selected = selected_property == 7;
     let option = demo_copy(copy_index);
     let lines = vec![
         Line::from(vec![
@@ -569,6 +617,102 @@ pub fn render_demo_inspector(
                     .label()
                 ),
                 Style::default().fg(colors::MUTED),
+            ),
+        ]),
+        Line::from(vec![
+            if note_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" note ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                note_index.to_string(),
+                if note_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+            Span::styled("  [0..2]", Style::default().fg(colors::MUTED)),
+        ]),
+        Line::from(vec![
+            if note_x_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" x    ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                note_tuning.inset_dx.to_string(),
+                if note_x_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+        ]),
+        Line::from(vec![
+            if note_y_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" y    ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                note_tuning.y_offset.to_string(),
+                if note_y_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+        ]),
+        Line::from(vec![
+            if note_w_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" width ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                note_tuning.width_delta.to_string(),
+                if note_w_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+        ]),
+        Line::from(vec![
+            if note_hint_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" hint ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                note_tuning.hint.label(),
+                if note_hint_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
             ),
         ]),
         Line::from(vec![

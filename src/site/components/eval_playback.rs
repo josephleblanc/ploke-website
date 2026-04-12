@@ -35,20 +35,20 @@ pub enum DemoAnchor {
 pub struct DemoRenderInfo {
     pub total: usize,
     pub revealed: usize,
-    pub anchors: Vec<(DemoAnchor, u16)>,
+    pub anchors: Vec<(DemoAnchor, u16, u16)>,
 }
 
 impl DemoRenderInfo {
     pub fn is_active(&self, anchor: DemoAnchor) -> bool {
         self.anchors
             .iter()
-            .any(|(candidate, _)| *candidate == anchor)
+            .any(|(candidate, _, _)| *candidate == anchor)
     }
 
-    pub fn anchor_y(&self, anchor: DemoAnchor) -> Option<u16> {
+    pub fn anchor_point(&self, anchor: DemoAnchor) -> Option<(u16, u16)> {
         self.anchors
             .iter()
-            .find_map(|(candidate, y)| (*candidate == anchor).then_some(*y))
+            .find_map(|(candidate, x, y)| (*candidate == anchor).then_some((*x, *y)))
     }
 }
 
@@ -94,6 +94,10 @@ pub struct EvalPlaybackRun {
 impl EvalPlaybackRun {
     pub fn display_len(&self) -> usize {
         self.display_items().len()
+    }
+
+    pub fn demo_len(&self) -> usize {
+        self.demo_rows().len()
     }
 
     pub fn event_counts(&self) -> Vec<(ImportedEventKind, usize)> {
@@ -305,7 +309,14 @@ impl EvalPlaybackRun {
                     ),
                 ]));
                 if let Some(anchor) = row.anchor {
-                    anchors.push((anchor, render_y));
+                    let prefix_len = marker.len() + row.label.len() + 2;
+                    let anchor_col = (prefix_len
+                        + row.text.len().min(inner.width.saturating_sub(4) as usize))
+                        as u16;
+                    let anchor_x = inner
+                        .x
+                        .saturating_add(anchor_col.min(inner.width.saturating_sub(2)));
+                    anchors.push((anchor, anchor_x, render_y));
                 }
                 render_y = render_y.saturating_add(wrapped_line_height(
                     inner.width,

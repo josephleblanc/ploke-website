@@ -31,6 +31,18 @@ pub enum RouteHint {
     Below,
 }
 
+impl RouteHint {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::HorizontalFirst => "h-first",
+            Self::VerticalFirst => "v-first",
+            Self::Above => "above",
+            Self::Below => "below",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum AnchorSide {
@@ -45,6 +57,29 @@ pub struct Anchor {
     pub x: u16,
     pub y: u16,
     pub side: AnchorSide,
+}
+
+impl Anchor {
+    fn egress_point(self) -> Self {
+        match self.side {
+            AnchorSide::Left => Self {
+                x: self.x.saturating_sub(1),
+                ..self
+            },
+            AnchorSide::Right => Self {
+                x: self.x.saturating_add(1),
+                ..self
+            },
+            AnchorSide::Top => Self {
+                y: self.y.saturating_sub(1),
+                ..self
+            },
+            AnchorSide::Bottom => Self {
+                y: self.y.saturating_add(1),
+                ..self
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -143,8 +178,13 @@ fn best_path(
     used_paths: &[Vec<Anchor>],
     link: &AnnotationLink<Anchor>,
 ) -> Vec<Anchor> {
-    let candidates = candidate_paths(surface, link);
-    let mut best = direct_path(link.from, link.to);
+    let from_egress = clamp_to_surface(link.from.egress_point(), surface);
+    let to_egress = clamp_to_surface(link.to.egress_point(), surface);
+    let candidates = candidate_paths(surface, link, from_egress, to_egress);
+    let mut best = stitch_paths(
+        vec![link.from, from_egress],
+        stitch_paths(direct_path(from_egress, to_egress), vec![link.to]),
+    );
     let mut best_score = score_path(&best, blocked, used_paths);
 
     for candidate in candidates {
@@ -158,21 +198,33 @@ fn best_path(
     best
 }
 
-fn candidate_paths(surface: Rect, link: &AnnotationLink<Anchor>) -> Vec<Vec<Anchor>> {
+fn candidate_paths(
+    surface: Rect,
+    link: &AnnotationLink<Anchor>,
+    from_egress: Anchor,
+    to_egress: Anchor,
+) -> Vec<Vec<Anchor>> {
     let from = link.from;
     let to = link.to;
     let mut candidates = Vec::new();
 
-    candidates.push(direct_path(from, to));
-    candidates.push(elbow_path(from, to, true));
-    candidates.push(elbow_path(from, to, false));
+    let wrap = |mid: Vec<Anchor>| {
+        stitch_paths(
+            vec![from, from_egress],
+            stitch_paths(mid, vec![to_egress, to]),
+        )
+    };
+
+    candidates.push(wrap(direct_path(from_egress, to_egress)));
+    candidates.push(wrap(elbow_path(from_egress, to_egress, true)));
+    candidates.push(wrap(elbow_path(from_egress, to_egress, false)));
 
     let left = surface.x.saturating_add(1);
     let right = surface.x.saturating_add(surface.width.saturating_sub(2));
     let mid_x = left.saturating_add(surface.width.saturating_sub(2) / 2);
     let lane_xs = [left, mid_x, right];
     for lane_x in lane_xs {
-        candidates.push(dogleg_vertical_lane(from, to, lane_x));
+        candidates.push(wrap(dogleg_vertical_lane(from_egress, to_egress, lane_x)));
     }
 
     let top = surface.y.saturating_add(1);
@@ -180,15 +232,24 @@ fn candidate_paths(surface: Rect, link: &AnnotationLink<Anchor>) -> Vec<Vec<Anch
     let mid_y = top.saturating_add(surface.height.saturating_sub(2) / 2);
     let lane_ys = [top, mid_y, bottom];
     for lane_y in lane_ys {
-        candidates.push(dogleg_horizontal_lane(from, to, lane_y));
+        candidates.push(wrap(dogleg_horizontal_lane(from_egress, to_egress, lane_y)));
     }
 
     match link.hint {
         RouteHint::Auto => {}
-        RouteHint::HorizontalFirst => candidates.insert(0, elbow_path(from, to, true)),
-        RouteHint::VerticalFirst => candidates.insert(0, elbow_path(from, to, false)),
-        RouteHint::Above => candidates.insert(0, dogleg_horizontal_lane(from, to, top)),
-        RouteHint::Below => candidates.insert(0, dogleg_horizontal_lane(from, to, bottom)),
+        RouteHint::HorizontalFirst => {
+            candidates.insert(0, wrap(elbow_path(from_egress, to_egress, true)))
+        }
+        RouteHint::VerticalFirst => {
+            candidates.insert(0, wrap(elbow_path(from_egress, to_egress, false)))
+        }
+        RouteHint::Above => {
+            candidates.insert(0, wrap(dogleg_horizontal_lane(from_egress, to_egress, top)))
+        }
+        RouteHint::Below => candidates.insert(
+            0,
+            wrap(dogleg_horizontal_lane(from_egress, to_egress, bottom)),
+        ),
     }
 
     candidates
@@ -320,7 +381,28 @@ fn score_path(path: &[Anchor], blocked: &[Rect], used_paths: &[Vec<Anchor>]) -> 
         }
     }
 
+    if let Some(first_turn) = path.windows(3).next() {
+        let a = first_turn[0];
+        let b = first_turn[1];
+        let c = first_turn[2];
+        let ab_horizontal = a.y == b.y;
+        let bc_horizontal = b.y == c.y;
+        if ab_horizontal != bc_horizontal {
+            score += 25;
+        }
+    }
+
     score
+}
+
+fn clamp_to_surface(anchor: Anchor, surface: Rect) -> Anchor {
+    let max_x = surface.x.saturating_add(surface.width.saturating_sub(1));
+    let max_y = surface.y.saturating_add(surface.height.saturating_sub(1));
+    Anchor {
+        x: anchor.x.clamp(surface.x, max_x),
+        y: anchor.y.clamp(surface.y, max_y),
+        side: anchor.side,
+    }
 }
 
 fn rect_contains(rect: Rect, x: u16, y: u16) -> bool {
@@ -340,11 +422,27 @@ fn paint_link(buffer: &mut Buffer, link: &RoutedLink) {
     for (index, point) in link.path.iter().enumerate() {
         let prev = index.checked_sub(1).and_then(|i| link.path.get(i));
         let next = link.path.get(index + 1);
-        let ch = glyph_for(link.style, prev.copied(), *point, next.copied());
+        let mut ch = glyph_for(link.style, prev.copied(), *point, next.copied());
+        if prev.is_none()
+            && buffer
+                .cell((point.x, point.y))
+                .is_some_and(|cell| cell.symbol() != " ")
+        {
+            ch = endpoint_glyph(link.style);
+        }
         if let Some(cell) = buffer.cell_mut((point.x, point.y)) {
             cell.set_style(Style::default().fg(color));
             cell.set_char(ch);
         }
+    }
+}
+
+fn endpoint_glyph(style: ConnectorStyle) -> char {
+    match style {
+        ConnectorStyle::Box => '•',
+        ConnectorStyle::Dotted => '◦',
+        ConnectorStyle::Threaded => '◆',
+        ConnectorStyle::Ascii => '+',
     }
 }
 

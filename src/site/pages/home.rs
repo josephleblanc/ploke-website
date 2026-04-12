@@ -10,7 +10,8 @@ use crate::{
         hero_landing::HeroLanding,
         section::{
             render_demo_inspector, render_demo_section, render_section, section_index,
-            DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, HOME_SECTIONS,
+            DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, DEMO_NOTE_TUNINGS_DEFAULT,
+            HOME_SECTIONS,
         },
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
@@ -24,6 +25,8 @@ pub struct HomePage {
     eval_playback_index: usize,
     demo_copy_index: u16,
     demo_connector_style_index: u16,
+    demo_note_index: u16,
+    demo_note_tunings: [DemoNoteTuning; 3],
 }
 
 impl Default for HomePage {
@@ -49,6 +52,8 @@ impl HomePage {
             eval_playback_index: demo_step.unwrap_or(0),
             demo_copy_index: 0,
             demo_connector_style_index: demo_connector_style_index.unwrap_or(0),
+            demo_note_index: 0,
+            demo_note_tunings: DEMO_NOTE_TUNINGS_DEFAULT,
         }
     }
 
@@ -65,8 +70,10 @@ impl HomePage {
             &mut self.hero,
             &self.eval_playback,
             elapsed,
+            self.demo_copy_index,
             demo_connector_style,
             self.eval_playback_index,
+            &self.demo_note_tunings,
         );
     }
 
@@ -87,8 +94,10 @@ impl HomePage {
                     &self.hero,
                     &self.eval_playback,
                     elapsed,
+                    self.demo_copy_index,
                     self.demo_connector_style(),
                     self.eval_playback_index,
+                    &self.demo_note_tunings,
                 );
                 true
             }
@@ -108,6 +117,7 @@ impl HomePage {
                         self.demo_copy_index,
                         self.demo_connector_style(),
                         self.eval_playback_index,
+                        &self.demo_note_tunings,
                         index + 1 < HOME_SECTIONS.len(),
                     );
                 } else {
@@ -202,7 +212,7 @@ impl HomePage {
     }
 
     pub fn demo_property_count(&self) -> usize {
-        3
+        8
     }
 
     pub fn render_demo_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
@@ -213,7 +223,9 @@ impl HomePage {
             self.demo_copy_index,
             self.demo_connector_style_index,
             self.eval_playback_index,
-            self.eval_playback.display_len(),
+            self.eval_playback.demo_len(),
+            self.demo_note_index,
+            self.current_demo_note_tuning(),
         );
     }
 
@@ -255,6 +267,75 @@ impl HomePage {
             },
             2 => match key {
                 KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.demo_note_index =
+                        (self.demo_note_index + 1) % self.demo_note_tunings.len() as u16;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.demo_note_index = if self.demo_note_index == 0 {
+                        self.demo_note_tunings.len() as u16 - 1
+                    } else {
+                        self.demo_note_index - 1
+                    };
+                }
+                KeyCode::Char('r') => {
+                    self.demo_note_index = 0;
+                }
+                _ => {}
+            },
+            3 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.current_demo_note_tuning_mut().inset_dx += 1;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.current_demo_note_tuning_mut().inset_dx -= 1;
+                }
+                KeyCode::Char('r') => {
+                    self.current_demo_note_tuning_mut().inset_dx = 0;
+                }
+                _ => {}
+            },
+            4 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.current_demo_note_tuning_mut().y_offset += 1;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.current_demo_note_tuning_mut().y_offset -= 1;
+                }
+                KeyCode::Char('r') => {
+                    self.current_demo_note_tuning_mut().y_offset = 0;
+                }
+                _ => {}
+            },
+            5 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.current_demo_note_tuning_mut().width_delta += 1;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.current_demo_note_tuning_mut().width_delta -= 1;
+                }
+                KeyCode::Char('r') => {
+                    self.current_demo_note_tuning_mut().width_delta = 0;
+                }
+                _ => {}
+            },
+            6 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    let next = next_route_hint(self.current_demo_note_tuning().hint, 1);
+                    self.current_demo_note_tuning_mut().hint = next;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    let next = next_route_hint(self.current_demo_note_tuning().hint, -1);
+                    self.current_demo_note_tuning_mut().hint = next;
+                }
+                KeyCode::Char('r') => {
+                    self.current_demo_note_tuning_mut().hint = DEMO_NOTE_TUNINGS_DEFAULT
+                        [self.demo_note_index as usize % self.demo_note_tunings.len()]
+                    .hint;
+                }
+                _ => {}
+            },
+            7 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
                     self.advance_eval_playback(1);
                 }
                 KeyCode::Char('-') | KeyCode::Left => {
@@ -270,7 +351,7 @@ impl HomePage {
     }
 
     fn advance_eval_playback(&mut self, delta: isize) {
-        let total = self.eval_playback.display_len();
+        let total = self.eval_playback.demo_len();
         if total == 0 {
             self.eval_playback_index = 0;
             return;
@@ -284,6 +365,15 @@ impl HomePage {
         DEMO_CONNECTOR_STYLES
             [self.demo_connector_style_index as usize % DEMO_CONNECTOR_STYLES.len()]
     }
+
+    fn current_demo_note_tuning(&self) -> DemoNoteTuning {
+        self.demo_note_tunings[self.demo_note_index as usize % self.demo_note_tunings.len()]
+    }
+
+    fn current_demo_note_tuning_mut(&mut self) -> &mut DemoNoteTuning {
+        let index = self.demo_note_index as usize % self.demo_note_tunings.len();
+        &mut self.demo_note_tunings[index]
+    }
 }
 
 fn render_scrolled_sections(
@@ -294,8 +384,10 @@ fn render_scrolled_sections(
     hero: &mut HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    demo_copy_index: u16,
     demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
+    demo_note_tunings: &[DemoNoteTuning],
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -311,9 +403,10 @@ fn render_scrolled_sections(
                 rect,
                 *section,
                 eval_playback,
-                0,
+                demo_copy_index,
                 demo_connector_style,
                 eval_playback_index,
+                demo_note_tunings,
                 index + 1 < HOME_SECTIONS.len(),
             );
         } else {
@@ -337,8 +430,10 @@ fn render_scrolled_sections_snapshot(
     hero: &HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    demo_copy_index: u16,
     demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
+    demo_note_tunings: &[DemoNoteTuning],
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -354,9 +449,10 @@ fn render_scrolled_sections_snapshot(
                 rect,
                 *section,
                 eval_playback,
-                0,
+                demo_copy_index,
                 demo_connector_style,
                 eval_playback_index,
+                demo_note_tunings,
                 index + 1 < HOME_SECTIONS.len(),
             );
         } else {
@@ -406,6 +502,24 @@ fn active_section_index(scroll: u16, viewport: Rect, slide_height: u16) -> usize
 fn wheel_step(delta_y: f32) -> u16 {
     let rows = (delta_y / 32.0).ceil() as u16;
     rows.clamp(1, 8)
+}
+
+fn next_route_hint(
+    current: crate::site::components::annotation::RouteHint,
+    delta: isize,
+) -> crate::site::components::annotation::RouteHint {
+    use crate::site::components::annotation::RouteHint;
+    const HINTS: [RouteHint; 5] = [
+        RouteHint::Auto,
+        RouteHint::HorizontalFirst,
+        RouteHint::VerticalFirst,
+        RouteHint::Above,
+        RouteHint::Below,
+    ];
+    let current_index = HINTS.iter().position(|hint| *hint == current).unwrap_or(0) as isize;
+    let len = HINTS.len() as isize;
+    let next = (current_index + delta).rem_euclid(len) as usize;
+    HINTS[next]
 }
 
 fn blit_scrolled(document: &Buffer, viewport: Rect, scroll: u16, target: &mut Buffer) {
