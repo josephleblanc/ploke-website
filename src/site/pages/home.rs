@@ -5,16 +5,24 @@ use ratzilla::event::KeyCode;
 
 use crate::{
     site::components::{
+        eval_playback::EvalPlaybackRun,
         hero_landing::HeroLanding,
-        section::{render_section, section_index, HOME_SECTIONS},
+        section::{render_demo_section, render_section, section_index, HOME_SECTIONS},
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
 };
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct HomePage {
     scroll: u16,
     hero: HeroLanding,
+    eval_playback: EvalPlaybackRun,
+}
+
+impl Default for HomePage {
+    fn default() -> Self {
+        Self::with_hero_preset(None)
+    }
 }
 
 impl HomePage {
@@ -22,6 +30,7 @@ impl HomePage {
         Self {
             scroll: 0,
             hero: HeroLanding::with_preset(preset),
+            eval_playback: EvalPlaybackRun::demo_run(),
         }
     }
 
@@ -35,6 +44,7 @@ impl HomePage {
             self.scroll,
             slide_height,
             &mut self.hero,
+            &self.eval_playback,
             elapsed,
         );
     }
@@ -54,6 +64,7 @@ impl HomePage {
                     0,
                     slide_height(area),
                     &self.hero,
+                    &self.eval_playback,
                     elapsed,
                 );
                 true
@@ -65,6 +76,15 @@ impl HomePage {
                 let section = HOME_SECTIONS[index];
                 if section.id == "hero" {
                     self.hero.render_snapshot(frame.buffer_mut(), area, elapsed);
+                } else if section.id == "demo" {
+                    render_demo_section(
+                        frame.buffer_mut(),
+                        area,
+                        section,
+                        &self.eval_playback,
+                        elapsed,
+                        index + 1 < HOME_SECTIONS.len(),
+                    );
                 } else {
                     render_section(
                         frame.buffer_mut(),
@@ -148,6 +168,7 @@ fn render_scrolled_sections(
     scroll: u16,
     slide_height: u16,
     hero: &mut HeroLanding,
+    eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
 ) {
     let document_height = document_height(slide_height);
@@ -158,6 +179,15 @@ fn render_scrolled_sections(
         let rect = Rect::new(0, top, area.width, slide_height);
         if section.id == "hero" {
             hero.render(&mut document, rect, elapsed);
+        } else if section.id == "demo" {
+            render_demo_section(
+                &mut document,
+                rect,
+                *section,
+                eval_playback,
+                elapsed,
+                index + 1 < HOME_SECTIONS.len(),
+            );
         } else {
             render_section(
                 &mut document,
@@ -177,6 +207,7 @@ fn render_scrolled_sections_snapshot(
     scroll: u16,
     slide_height: u16,
     hero: &HeroLanding,
+    eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
 ) {
     let document_height = document_height(slide_height);
@@ -187,6 +218,15 @@ fn render_scrolled_sections_snapshot(
         let rect = Rect::new(0, top, area.width, slide_height);
         if section.id == "hero" {
             hero.render_snapshot(&mut document, rect, elapsed);
+        } else if section.id == "demo" {
+            render_demo_section(
+                &mut document,
+                rect,
+                *section,
+                eval_playback,
+                elapsed,
+                index + 1 < HOME_SECTIONS.len(),
+            );
         } else {
             render_section(
                 &mut document,
