@@ -1,0 +1,52 @@
+
+
+    02 / product demo
+
+    Show the collaboration loop in motion.
+    A short terminal-native interaction: ask, resolve code graph, answer with evidence.
+
+    copy [contrast] Same workflow, better substrate: structured code items and graph links replace grep-heavy guesswork.
+
+    ┌ eval playback ─────────────────────────────────────────────────────┐
+    │task  BurntSushi__ripgrep-2209                                      │
+    │model qwen/qwen3.6-plus                                             │
+    │issue printer: fix duplicative replacement in multiline mode        │
+    │                                                                    │           ┌────────────────────────────────┐
+    │events 11/11   tools 15   msgs 59   debug 50                        │           │   Seed the prompt              │
+    │controls left/right or p/n steps the record                         │           │                                │
+    │                                                                    │           │   The run starts with a seeded │
+    │user  eval BurntSushi__ripgrep-2209  printer: fix duplicative   ┌───────────────•●  prompt, not an empty context │
+    │replacement in multiline mode                                   │   │           │   window. Hybrid dense + sparse│
+    │benchmark task loaded from a recorded eval run                  │   │           │   retrieval gives the model a  │
+    │prompt  initial context assembled  ●────────────────────────────•   │           │   starting neighborhood before │
+    │dense+sparse seed: 10 code parts from 4 files, ~2079 tok (2         │           │   graph traversal begins.      │
+    │truncated) | top hits: standard.rs x7, glue.rs x1                   │           └────────────────────────────────┘
+    │assistant  Let me understand the issue. It seems like there's a     │
+    │problem with dup...                                                 │
+    │tool req  read_file requested (call_390c3)                          │       ┌─────────────────────────────────────┐
+    │tool ok  read_file completed (call_390c3)                           │       │   Expand through graph links        │
+    │Read                                                                │       │                                     │
+    │/home/brasides/.ploke-eval/repos/BurntSushi/ripgrep/crates/print... │       │   Not flat nearest chunks. Pull     │
+    │assistant  The file was truncated. Let me continue reading it to┌───────────•●  related definitions and neighbors │
+    │find the replac...                                              │   │       │   into view, then follow the        │
+    │tool req  request_code_context requested (call_ab3c8)  ●────────•   │       │   structure the codebase already    │
+    │query: Capture trait interpolate get 0 | budget: 1000 tok           │       │   has.                              │
+    │tool ok  request_code_context completed (call_ab3c8)                │       └─────────────────────────────────────┘
+    │resolved 5 snippets for Capture trait interpolate get 0             │
+    │assistant  Looking at the `replace_all` method in `util.rs`, I can  │
+    │see the issue...                                                    │             ┌───────────────────────────────┐
+    │tool req  cargo requested (call_3449d)  ●───────────────────────┐   │             │   Verify with bounded checks  │
+    │cargo check -p grep-printer                                     │   │             │                               │
+    │> tool ok  cargo completed (call_3449d)                         │   │             │   Not open-ended shell drift. │
+    │cargo check: 0 errors, 0 warnings                               └─────────────────•●  Run focused checks after the│
+    │                                                                    │             │   edit lands so the loop      │
+    │                                                                    │             │   closes with legible         │
+    │                                                                    │             │   verification.               │
+    │                                                                    │             └───────────────────────────────┘
+    │                                                                    │
+    │                                                                    │
+    │                                                                    │
+    └────────────────────────────────────────────────────────────────────┘
+
+..........................................................................................................................................
+

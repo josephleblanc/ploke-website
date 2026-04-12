@@ -222,15 +222,6 @@ impl SiteApp {
                 self.handle_inspector_key(key_event);
             }
             InputEvent::Mouse(mouse_event)
-                if target == Some(ElementId::SECTION_DEMO)
-                    && mouse_event.event == MouseEventKind::Pressed =>
-            {
-                self.selected = None;
-                self.inspector_property = 0;
-                self.home
-                    .handle_input(InputEvent::Mouse(mouse_event), target);
-            }
-            InputEvent::Mouse(mouse_event)
                 if target.is_some_and(|id| self.is_inspectable(id))
                     && mouse_event.event == MouseEventKind::Pressed =>
             {
@@ -266,6 +257,7 @@ impl SiteApp {
         };
         let width = shell_area.width.min(42);
         let height = (self.selected_property_count() as u16)
+            .saturating_mul(2)
             .saturating_add(10)
             .min(shell_area.height);
         let max_y_offset = shell_area.height.saturating_sub(height);

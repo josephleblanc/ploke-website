@@ -60,6 +60,43 @@ pub struct Anchor {
 }
 
 impl Anchor {
+    pub fn offset(self, dx: i16, dy: i16) -> Self {
+        Self {
+            x: self.x.saturating_add_signed(dx),
+            y: self.y.saturating_add_signed(dy),
+            side: self.side,
+        }
+    }
+
+    pub fn rect_edge(rect: Rect, side: AnchorSide) -> Self {
+        let x_max = rect.x.saturating_add(rect.width.saturating_sub(1));
+        let y_max = rect.y.saturating_add(rect.height.saturating_sub(1));
+        let center_x = rect.x.saturating_add(rect.width.saturating_sub(1) / 2);
+        let center_y = rect.y.saturating_add(rect.height.saturating_sub(1) / 2);
+        match side {
+            AnchorSide::Left => Self {
+                x: rect.x,
+                y: center_y,
+                side,
+            },
+            AnchorSide::Right => Self {
+                x: x_max,
+                y: center_y,
+                side,
+            },
+            AnchorSide::Top => Self {
+                x: center_x,
+                y: rect.y,
+                side,
+            },
+            AnchorSide::Bottom => Self {
+                x: center_x,
+                y: y_max,
+                side,
+            },
+        }
+    }
+
     fn egress_point(self) -> Self {
         match self.side {
             AnchorSide::Left => Self {

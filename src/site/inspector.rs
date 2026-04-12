@@ -1,7 +1,8 @@
 use ratatui::{
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Paragraph},
+    widgets::{Block, Paragraph, Wrap},
     Frame,
 };
 use ratzilla::event::KeyCode;
@@ -15,6 +16,12 @@ pub struct InspectorHeader<'a> {
     pub id: ElementId,
     pub element: &'a str,
     pub relation_label: Option<(&'static str, &'a str)>,
+}
+
+pub struct InspectorPropertyRow<'a> {
+    pub label: &'a str,
+    pub value: String,
+    pub detail: Option<String>,
 }
 
 pub fn spacing_property_count(target: &impl InspectSpacing) -> usize {
@@ -38,18 +45,60 @@ pub fn handle_spacing_key(
 
 pub fn render_spacing_inspector(
     frame: &mut Frame,
-    area: ratatui::layout::Rect,
+    area: Rect,
     header: InspectorHeader<'_>,
     target: &impl InspectSpacing,
     selected_property: usize,
 ) {
     let count = target.spacing_property_count();
+    let mut properties = Vec::with_capacity(count);
+    for index in 0..count {
+        if let Some(property) = target.spacing_property(index) {
+            properties.push(InspectorPropertyRow {
+                label: property.spec.label,
+                value: property.value.to_string(),
+                detail: Some(format!(
+                    "[{}..{}] default {}",
+                    property.spec.min, property.spec.max, property.default
+                )),
+            });
+        }
+    }
+
+    render_property_inspector(
+        frame,
+        area,
+        header,
+        &properties,
+        selected_property,
+        &[
+            "]/down next  [/up prev",
+            "PgUp/PgDn move panel",
+            "+/- adjust  r reset  esc close",
+        ],
+    );
+}
+
+pub fn render_property_inspector(
+    frame: &mut Frame,
+    area: Rect,
+    header: InspectorHeader<'_>,
+    properties: &[InspectorPropertyRow<'_>],
+    selected_property: usize,
+    footer_lines: &[&str],
+) {
+    let count = properties.len();
     let selected_property = if count == 0 {
         0
     } else {
         selected_property % count
     };
-    let mut lines = Vec::with_capacity(count.saturating_add(7));
+    let mut lines = Vec::with_capacity(
+        count
+            .saturating_mul(2)
+            .saturating_add(footer_lines.len())
+            .saturating_add(5),
+    );
     lines.push(Line::from(vec![
         Span::styled("id       ", Style::default().fg(colors::MUTED)),
         Span::styled(header.id.path(), Style::default().fg(colors::TEXT)),
@@ -68,45 +117,40 @@ pub fn render_spacing_inspector(
 
     lines.push(Line::raw(""));
 
-    for index in 0..count {
-        if let Some(property) = target.spacing_property(index) {
-            let selected = selected_property == index;
+    for (index, property) in properties.iter().enumerate() {
+        let selected = selected_property == index;
+        lines.push(Line::from(vec![
+            property_marker(selected),
+            Span::styled(
+                format!(" {:<6}", property.label),
+                Style::default().fg(colors::TEXT),
+            ),
+            Span::styled(property.value.as_str(), property_value_style(selected)),
+        ]));
+        if let Some(detail) = property.detail.as_deref() {
             lines.push(Line::from(vec![
-                property_marker(selected),
-                Span::styled(
-                    format!(" {} ", property.spec.label),
-                    Style::default().fg(colors::TEXT),
-                ),
-                Span::styled(property.value.to_string(), property_value_style(selected)),
-                Span::styled(
-                    format!("  [{}..{}]", property.spec.min, property.spec.max),
-                    Style::default().fg(colors::MUTED),
-                ),
+                Span::styled("  ", Style::default().fg(colors::MUTED)),
+                Span::styled(detail, Style::default().fg(colors::MUTED)),
             ]));
         }
     }
 
     lines.push(Line::raw(""));
-    lines.push(Line::from(Span::styled(
-        "]/down next  [/up prev",
-        Style::default().fg(colors::MUTED),
-    )));
-    lines.push(Line::from(Span::styled(
-        "PgUp/PgDn move panel",
-        Style::default().fg(colors::MUTED),
-    )));
-    lines.push(Line::from(Span::styled(
-        "+/- adjust  r reset  esc close",
-        Style::default().fg(colors::MUTED),
-    )));
+    lines.extend(
+        footer_lines
+            .iter()
+            .map(|line| Line::from(Span::styled(*line, Style::default().fg(colors::MUTED)))),
+    );
 
     frame.render_widget(
-        Paragraph::new(Text::from(lines)).block(
-            Block::bordered()
-                .title(" Inspector ")
-                .border_style(Style::default().fg(colors::ACCENT))
-                .style(Style::default().bg(colors::PANEL)),
-        ),
+        Paragraph::new(Text::from(lines))
+            .block(
+                Block::bordered()
+                    .title(" Inspector ")
+                    .border_style(Style::default().fg(colors::ACCENT))
+                    .style(Style::default().bg(colors::PANEL)),
+            )
+            .wrap(Wrap { trim: true }),
         area,
     );
 }
