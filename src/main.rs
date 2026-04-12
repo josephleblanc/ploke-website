@@ -882,6 +882,7 @@ fn snapshot_runtime_inspector(
 fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
     let id = match target {
         "header" => ElementId::HEADER,
+        "nav" | "header.nav" => ElementId::HEADER_NAV,
         "footer" => ElementId::FOOTER,
         "product" | "nav.product" => ElementId::NAV_PRODUCT,
         "demo" | "nav.demo" => ElementId::NAV_DEMO,
@@ -892,7 +893,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "unknown inspector target: expected header, footer, product, demo, evals, github, license, contact",
+                "unknown inspector target: expected header, nav, footer, product, demo, evals, github, license, contact",
             ));
         }
     };

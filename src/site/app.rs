@@ -10,7 +10,7 @@ use ratzilla::event::{KeyCode, KeyEvent, MouseEventKind};
 
 use crate::{
     site::{
-        components::{footer::render_footer, header_nav::HeaderNav, section::section_index},
+        components::{footer::render_footer, header_nav::SiteHeaderNav, section::section_index},
         data::SiteData,
         pages::home::HomePage,
         route::Route,
@@ -28,7 +28,7 @@ pub struct SiteApp {
     data: SiteData,
     shell: SiteShell,
     home: HomePage,
-    header_nav: HeaderNav,
+    header_nav: SiteHeaderNav,
     selected: Option<ElementId>,
     inspector_property: usize,
     last_body_area: Rect,
@@ -41,7 +41,7 @@ impl SiteApp {
             data: SiteData,
             shell: SiteShell::new(),
             home: HomePage::default(),
-            header_nav: HeaderNav::new(),
+            header_nav: SiteHeaderNav::new(),
             selected: None,
             inspector_property: 0,
             last_body_area: Rect::default(),
@@ -238,7 +238,9 @@ impl SiteApp {
             return;
         };
         let width = shell_area.width.min(42);
-        let height = 11.min(shell_area.height);
+        let height = (self.selected_property_count() as u16)
+            .saturating_add(9)
+            .min(shell_area.height);
         let area = Rect::new(
             shell_area.x + shell_area.width.saturating_sub(width),
             shell_area.y,
@@ -247,7 +249,10 @@ impl SiteApp {
         );
 
         frame.render_widget(Clear, area);
-        if let Some(button) = self.header_nav.button(selected) {
+        if selected == self.header_nav.inspect_id() {
+            self.header_nav
+                .render_inspector(frame, area, self.inspector_property);
+        } else if let Some(button) = self.header_nav.button(selected) {
             button.render_inspector(frame, area, self.inspector_property);
         } else {
             self.shell
@@ -276,7 +281,10 @@ impl SiteApp {
             return;
         };
 
-        if let Some(button) = self.header_nav.button_mut(selected) {
+        if selected == self.header_nav.inspect_id() {
+            self.header_nav
+                .handle_inspector_key(key_event.code, self.inspector_property);
+        } else if let Some(button) = self.header_nav.button_mut(selected) {
             button.handle_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
@@ -300,15 +308,22 @@ impl SiteApp {
 
     fn selected_property_count(&self) -> usize {
         self.selected.map_or(0, |selected| {
-            self.header_nav
-                .button(selected)
-                .map(|button| button.property_count())
-                .unwrap_or_else(|| self.shell.property_count(selected))
+            if selected == self.header_nav.inspect_id() {
+                self.header_nav.property_count()
+            } else {
+                self.header_nav
+                    .button(selected)
+                    .map(|button| button.property_count())
+                    .unwrap_or_else(|| self.shell.property_count(selected))
+            }
         })
     }
 
     fn is_inspectable(&self, id: ElementId) -> bool {
-        self.header_nav.button(id).is_some() || id == ElementId::HEADER || id == ElementId::FOOTER
+        id == self.header_nav.inspect_id()
+            || self.header_nav.button(id).is_some()
+            || id == ElementId::HEADER
+            || id == ElementId::FOOTER
     }
 
     fn last_body_area_or(&self, fallback: Rect) -> Rect {

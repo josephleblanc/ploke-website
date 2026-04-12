@@ -40,6 +40,9 @@ pub struct ShellId(NodeKey);
 pub struct HeaderId(NodeKey);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HeaderNavId(NodeKey);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BodyId(NodeKey);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +83,7 @@ pub enum SectionKind {
 pub const SITE: SiteId = SiteId(NodeKey::static_hash("site"));
 pub const SHELL: ShellId = ShellId(NodeKey::static_hash("site::shell"));
 pub const HEADER: HeaderId = HeaderId(NodeKey::static_hash("site::shell::header"));
+pub const HEADER_NAV: HeaderNavId = HeaderNavId(NodeKey::static_hash("site::shell::header::nav"));
 pub const BODY: BodyId = BodyId(NodeKey::static_hash("site::shell::body"));
 pub const FOOTER: FooterId = FooterId(NodeKey::static_hash("site::shell::footer"));
 
@@ -150,6 +154,7 @@ macro_rules! impl_simple_node {
 impl_simple_node!(SiteId, "site");
 impl_simple_node!(ShellId, "site::shell");
 impl_simple_node!(HeaderId, "site::shell::header");
+impl_simple_node!(HeaderNavId, "site::shell::header::nav");
 impl_simple_node!(BodyId, "site::shell::body");
 impl_simple_node!(FooterId, "site::shell::footer");
 
@@ -190,9 +195,11 @@ impl UiNode for SectionId {
 impl ContainerNode for SiteId {}
 impl ContainerNode for ShellId {}
 impl ContainerNode for HeaderId {}
+impl ContainerNode for HeaderNavId {}
 impl ContainerNode for BodyId {}
 
 impl InspectableNode for HeaderId {}
+impl InspectableNode for HeaderNavId {}
 impl InspectableNode for BodyId {}
 impl InspectableNode for FooterId {}
 impl InspectableNode for HeaderButtonId {}
@@ -205,7 +212,8 @@ impl CanContain<ShellId> for SiteId {}
 impl CanContain<HeaderId> for ShellId {}
 impl CanContain<BodyId> for ShellId {}
 impl CanContain<FooterId> for ShellId {}
-impl CanContain<HeaderButtonId> for HeaderId {}
+impl CanContain<HeaderNavId> for HeaderId {}
+impl CanContain<HeaderButtonId> for HeaderNavId {}
 impl CanContain<SectionId> for BodyId {}
 
 impl CanControl<SectionId> for HeaderButtonId {}
@@ -255,6 +263,7 @@ pub enum UiNodeId {
     SiteNode(SiteId),
     ShellNode(ShellId),
     HeaderNode(HeaderId),
+    HeaderNavNode(HeaderNavId),
     BodyNode(BodyId),
     FooterNode(FooterId),
     HeaderButtonNode(HeaderButtonId),
@@ -268,6 +277,7 @@ impl UiNodeId {
             Self::SiteNode(id) => id.key(),
             Self::ShellNode(id) => id.key(),
             Self::HeaderNode(id) => id.key(),
+            Self::HeaderNavNode(id) => id.key(),
             Self::BodyNode(id) => id.key(),
             Self::FooterNode(id) => id.key(),
             Self::HeaderButtonNode(id) => id.key(),
@@ -281,6 +291,7 @@ impl UiNodeId {
             Self::SiteNode(id) => id.path(),
             Self::ShellNode(id) => id.path(),
             Self::HeaderNode(id) => id.path(),
+            Self::HeaderNavNode(id) => id.path(),
             Self::BodyNode(id) => id.path(),
             Self::FooterNode(id) => id.path(),
             Self::HeaderButtonNode(id) => id.path(),
@@ -344,6 +355,12 @@ impl From<ShellId> for UiNodeId {
 impl From<HeaderId> for UiNodeId {
     fn from(id: HeaderId) -> Self {
         Self::HeaderNode(id)
+    }
+}
+
+impl From<HeaderNavId> for UiNodeId {
+    fn from(id: HeaderNavId) -> Self {
+        Self::HeaderNavNode(id)
     }
 }
 

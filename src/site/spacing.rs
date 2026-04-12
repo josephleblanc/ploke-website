@@ -16,18 +16,6 @@ impl Spacing {
         size: SizeHints::ZERO,
     };
 
-    pub const fn nav_button() -> Self {
-        Self {
-            padding: Edges {
-                left: 1,
-                right: 1,
-                ..Edges::ZERO
-            },
-            gap: Gap { x: 1, y: 0 },
-            ..Self::ZERO
-        }
-    }
-
     pub const fn fixed_height(height: u16) -> Self {
         Self {
             size: SizeHints {

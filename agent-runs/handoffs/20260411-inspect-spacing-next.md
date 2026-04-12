@@ -24,16 +24,20 @@ Committed history includes:
 1314ac9 Add multi-surface terminal site spike
 fc2ad44 Document static atlas sizing path
 ce62463 Add static header font atlas proof
+547db65 Ignore local Codex state
+69ece1a Track multi-surface resize workaround
 ```
 
 Current uncommitted work at handoff:
 
-- `Cargo.toml`
-- `index.html`
 - `src/main.rs`
-- `docs/decisions/open-issues.md`
-- `docs/decisions/README.md`
+- `src/site/app.rs`
+- `src/site/components/header_nav.rs`
+- `src/site/graph.rs`
+- `src/site/spacing.rs`
+- `src/ui/input.rs`
 - `agent-runs/handoffs/20260411-inspect-spacing-next.md`
+- `agent-runs/reviews/20260411-multi-surface-zero-copy.md`
 
 Current browser behavior: multi-surface resize no longer leaves a persistently squished canvas. It
 uses a debounce + hide + rebuild workaround. This is acceptable as a temporary unblocker, but it is
@@ -124,6 +128,130 @@ Current behavior:
 - `SurfaceId::Footer` renders footer only.
 
 Default `/` still uses the original single-surface render path.
+
+## Header Nav Option 11 State
+
+The user wanted to explore a Rust/type-state flavored design that borrows from web design concepts
+without recreating CSS. The chosen experiment is "Option 11": a phantom-typed style scope.
+
+Current production header nav shape:
+
+```rust
+pub type SiteHeaderNav = HeaderNav<PlokeHeaderNavScope>;
+```
+
+Main implementation file:
+
+```text
+src/site/components/header_nav.rs
+```
+
+Core pieces now present:
+
+- `HeaderNav<S: HeaderNavScope>`
+- `HeaderButton<S: HeaderNavScope>`
+- `PlokeHeaderNavScope`
+- `HeaderNavScope`
+- `HeaderButtonVisuals`
+- `HeaderButtonState`
+- `AlignX`
+- `AlignY`
+
+The scope defines compile-time defaults:
+
+```rust
+trait HeaderNavScope {
+    const ALIGN_X: AlignX;
+    const ALIGN_Y: AlignY;
+    const OFFSET_Y: u16;
+    const ROW_HEIGHT: u16;
+    const BUTTON_PADDING_X: u16;
+    const BUTTON_PADDING_Y: u16;
+    const GAP_X: u16;
+
+    type ButtonVisuals: HeaderButtonVisuals;
+}
+```
+
+Runtime inspector tuning is stored locally in `HeaderNav` as a `Spacing` value initialized from the
+scope defaults. This is intentionally not a global style registry or selector engine.
+
+Important tradeoff:
+
+- Shared button visual/layout style now belongs to the typed nav scope and nav-level inspector
+  fields.
+- Individual header buttons are currently mostly identity/control nodes.
+- Per-button spacing overrides are deliberately not implemented in this pass.
+- `HeaderButton<S>` implements `InspectSpacing` with no fields, so selecting a button still shows
+  its identity/control relation, but shared padding/gap tuning should happen by selecting the nav
+  row.
+
+Why this tradeoff was intentional:
+
+- It keeps the Option 11 experiment focused on parent scope defaults plus narrow local runtime
+  overrides.
+- It answers the user's immediate need: change all nav buttons together and align the logical row.
+- It avoids inventing a general cascade before seeing whether typed scopes are ergonomic.
+
+Migration path if this feels too restrictive:
+
+- Add `HeaderButtonOverrides` for narrow per-button override fields.
+- Keep resolution order simple:
+
+```text
+HeaderNavScope defaults
+-> HeaderNav inspector overrides
+-> HeaderButton override fields
+-> HeaderButtonState visual style
+```
+
+Do not jump directly to a global CSS-like style registry unless repeated components prove the need.
+
+Header rendering also changed:
+
+- The old `HeaderNav::spans` / `HeaderButton::span` path was removed.
+- Production header nav no longer builds padded label strings with `format!` and `" ".repeat(...)`.
+- Render computes explicit button rects and renders labels into those rects.
+- Render and hit-testing share the same row layout calculation.
+
+New typed graph/id additions:
+
+- `HeaderNavId`
+- `graph::HEADER_NAV`
+- `ElementId::HEADER_NAV`
+- `CanContain<HeaderNavId> for HeaderId`
+- `CanContain<HeaderButtonId> for HeaderNavId`
+- local `Contains<HeaderNavId, HeaderButtonId>` values inside `HeaderNav`
+
+Nav inspector target:
+
+```sh
+cargo run -- snapshot inspect 100 24 nav
+```
+
+Inspectable nav fields:
+
+- `align_x` (`0` left, `1` center, `2` right)
+- `align_y` (`0` top, `1` middle, `2` bottom)
+- `offset_y`
+- `row_height`
+- `button_padding_x`
+- `button_padding_y`
+- `gap_x`
+
+Current limitation:
+
+- Enum fields are represented as numeric spacing fields because the inspector currently only
+  understands `u16` spacing-like fields.
+- A later inspector pass could add typed enum fields, but do not block header layout work on that.
+
+Regression test added:
+
+```text
+site::components::header_nav::tests::header_nav_row_alignment_drives_button_regions
+```
+
+It verifies that row alignment affects both the nav row region and child button regions.
 
 ## Multi-Surface Resize State
 
@@ -401,7 +529,9 @@ pub struct Spacing {
 
 Current exposed fields:
 
-- header nav buttons: `padding_x`, `padding_left`, `padding_right`, `gap_x`
+- header nav row: `align_x`, `align_y`, `offset_y`, `row_height`, `button_padding_x`,
+  `button_padding_y`, `gap_x`
+- header nav buttons: no spacing fields for now; see Option 11 tradeoff above
 - header chrome: `height`
 - footer chrome: `height`
 
@@ -426,7 +556,47 @@ Existing local relation:
 Controls<HeaderButtonId, SectionId>
 ```
 
+New local relation in `HeaderNav`:
+
+```rust
+Contains<HeaderNavId, HeaderButtonId>
+```
+
 Do not recreate a central table of UI edges.
+
+## Zero-Copy Review
+
+The user explicitly asked for a read-only sub-agent to analyze the multi-surface version for
+zero-copy/allocation issues while the Option 11 implementation continued.
+
+Report file:
+
+```text
+agent-runs/reviews/20260411-multi-surface-zero-copy.md
+```
+
+Important caveat:
+
+- The report was written while the Option 11 refactor was in progress.
+- Its old finding about `HeaderNav::spans`, `HeaderButton::span`, `format!`, and `" ".repeat(...)`
+  in production header rendering has now been mostly addressed by the Option 11 implementation.
+- The report's resize/lifecycle concerns still apply.
+
+Still relevant high-impact findings:
+
+- `register_surface_rebuild_on_resize` / `start_multi_surface_terminals` recreate the full
+  multi-surface stack after resize settles.
+- Old RAF and forgotten DOM listener closures may remain resident until page unload.
+- `set_document_class` still rebuilds class strings during resize.
+
+Lower-priority remaining allocation findings:
+
+- `render_footer`
+- `render_section`
+- `render_spacing_inspector`
+
+Do not treat the report as a mandate to optimize everything immediately. It is a reference for the
+next cleanup pass after the header direction is evaluated.
 
 ## Snapshot Commands
 
@@ -461,33 +631,47 @@ Passed after the Hack 18 atlas proof and current resize workaround:
 cargo fmt --all
 cargo check
 cargo check --target wasm32-unknown-unknown
+cargo test
 cargo test multi_surface_restarts_do_not_register_persistent_listeners
+cargo test header_nav_row_alignment_drives_button_regions
 env -u NO_COLOR trunk build
+cargo run -- snapshot inspect 100 24 nav
 cargo run -- snapshot surface header 100 6
 ```
 
-The targeted regression test confirms multi-surface restarts do not register persistent listeners again.
-
-`cargo test` previously had 9 passing tests, including:
+Latest full `cargo test` passed with 11 tests, including:
 
 ```text
+site::components::header_nav::tests::header_nav_row_alignment_drives_button_regions
+tests::multi_surface_restarts_do_not_register_persistent_listeners
 site::font_atlas::tests::hack_18_atlas_deserializes_with_runtime_beamterm_data
 ```
 
 ## Immediate Next Step
 
-Return to formatting the top bar/header.
+Evaluate and continue the Option 11 header-nav direction.
 
 The header/font-atlas direction is visually promising. Multi-surface resize is temporarily unblocked
 with a rebuild workaround and documented as an open issue.
 
+Update from first top-bar pass:
+
+- `HeaderNav` now renders a product/status rail above the nav row.
+- `PlokeHeaderNavScope` defaults the nav row to right alignment.
+- Multi-surface header mode can stand on its own without relying on the single-surface outer shell title.
+- The nav-row inspector remains the shared tuning surface for alignment, row height, button padding, and gap.
+- At narrow snapshot widths, the fixed upper-right inspector can occlude the right-aligned nav row; ask the user whether that feels acceptable or whether inspector placement should adapt.
+
 Recommended first pass:
 
 1. Use `http://localhost:8080/?multi_surface=1` as the primary visual target.
-2. Tune header height, nav button spacing, and left/right alignment.
-3. Decide whether the top bar should include a product mark such as `PLOKE` separate from nav items.
-4. Keep it restrained: avoid flashing, random ASCII art, fake dashboard language, or busy status noise.
-5. Use the spacing inspector where possible, then move stable values into defaults.
+2. Select the nav row, not an individual button, when tuning shared nav style.
+3. Tune header height, row alignment, nav button padding, and gap.
+4. Decide whether the top bar should include a product mark such as `PLOKE` separate from nav items.
+5. Decide whether Option 11 remains ergonomic enough before adding per-button overrides.
+6. Keep it restrained: avoid flashing, random ASCII art, fake dashboard language, or busy status noise.
+7. Use the spacing inspector where possible, then move stable values into `PlokeHeaderNavScope`
+   defaults.
 
 After the top bar feels right, start replacing placeholder page-section content with real copy:
 

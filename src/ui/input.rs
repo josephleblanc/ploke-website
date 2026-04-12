@@ -10,6 +10,7 @@ pub type ElementId = UiNodeId;
 impl ElementId {
     pub const BODY: Self = Self::BodyNode(graph::BODY);
     pub const HEADER: Self = Self::HeaderNode(graph::HEADER);
+    pub const HEADER_NAV: Self = Self::HeaderNavNode(graph::HEADER_NAV);
     pub const FOOTER: Self = Self::FooterNode(graph::FOOTER);
     pub const STUDIES: Self = Self::PrototypeNode(PrototypeNodeId::Studies);
     pub const SESSION: Self = Self::PrototypeNode(PrototypeNodeId::Session);
