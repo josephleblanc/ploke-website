@@ -9,7 +9,7 @@ use crate::{
         hero_landing::HeroLanding,
         section::{
             render_demo_inspector, render_demo_section, render_section, section_index,
-            DEMO_COPY_OPTIONS, HOME_SECTIONS,
+            DemoConnectorStyle, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, HOME_SECTIONS,
         },
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
@@ -22,6 +22,7 @@ pub struct HomePage {
     eval_playback: EvalPlaybackRun,
     eval_playback_index: usize,
     demo_copy_index: u16,
+    demo_connector_style_index: u16,
 }
 
 impl Default for HomePage {
@@ -32,12 +33,21 @@ impl Default for HomePage {
 
 impl HomePage {
     pub fn with_hero_preset(preset: Option<&str>) -> Self {
+        Self::with_startup_state(preset, None, None)
+    }
+
+    pub fn with_startup_state(
+        preset: Option<&str>,
+        demo_step: Option<usize>,
+        demo_connector_style_index: Option<u16>,
+    ) -> Self {
         Self {
             scroll: 0,
             hero: HeroLanding::with_preset(preset),
             eval_playback: EvalPlaybackRun::demo_run(),
-            eval_playback_index: 0,
+            eval_playback_index: demo_step.unwrap_or(0),
             demo_copy_index: 0,
+            demo_connector_style_index: demo_connector_style_index.unwrap_or(0),
         }
     }
 
@@ -45,6 +55,7 @@ impl HomePage {
         let slide_height = slide_height(area);
         let max_scroll = max_scroll(area, slide_height);
         self.scroll = self.scroll.min(max_scroll);
+        let demo_connector_style = self.demo_connector_style();
         render_scrolled_sections(
             frame,
             area,
@@ -53,6 +64,7 @@ impl HomePage {
             &mut self.hero,
             &self.eval_playback,
             elapsed,
+            demo_connector_style,
             self.eval_playback_index,
         );
     }
@@ -74,6 +86,7 @@ impl HomePage {
                     &self.hero,
                     &self.eval_playback,
                     elapsed,
+                    self.demo_connector_style(),
                     self.eval_playback_index,
                 );
                 true
@@ -92,6 +105,7 @@ impl HomePage {
                         section,
                         &self.eval_playback,
                         self.demo_copy_index,
+                        self.demo_connector_style(),
                         self.eval_playback_index,
                         index + 1 < HOME_SECTIONS.len(),
                     );
@@ -187,7 +201,7 @@ impl HomePage {
     }
 
     pub fn demo_property_count(&self) -> usize {
-        2
+        3
     }
 
     pub fn render_demo_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
@@ -196,6 +210,7 @@ impl HomePage {
             area,
             selected_property,
             self.demo_copy_index,
+            self.demo_connector_style_index,
             self.eval_playback_index,
             self.eval_playback.display_len(),
         );
@@ -222,6 +237,23 @@ impl HomePage {
             },
             1 => match key {
                 KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                    self.demo_connector_style_index =
+                        (self.demo_connector_style_index + 1) % DEMO_CONNECTOR_STYLES.len() as u16;
+                }
+                KeyCode::Char('-') | KeyCode::Left => {
+                    self.demo_connector_style_index = if self.demo_connector_style_index == 0 {
+                        DEMO_CONNECTOR_STYLES.len() as u16 - 1
+                    } else {
+                        self.demo_connector_style_index - 1
+                    };
+                }
+                KeyCode::Char('r') => {
+                    self.demo_connector_style_index = 0;
+                }
+                _ => {}
+            },
+            2 => match key {
+                KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
                     self.advance_eval_playback(1);
                 }
                 KeyCode::Char('-') | KeyCode::Left => {
@@ -246,6 +278,11 @@ impl HomePage {
         let next = (current + delta).clamp(0, total.saturating_sub(1) as isize);
         self.eval_playback_index = next as usize;
     }
+
+    fn demo_connector_style(&self) -> DemoConnectorStyle {
+        DEMO_CONNECTOR_STYLES
+            [self.demo_connector_style_index as usize % DEMO_CONNECTOR_STYLES.len()]
+    }
 }
 
 fn render_scrolled_sections(
@@ -256,6 +293,7 @@ fn render_scrolled_sections(
     hero: &mut HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    demo_connector_style: DemoConnectorStyle,
     eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);
@@ -273,6 +311,7 @@ fn render_scrolled_sections(
                 *section,
                 eval_playback,
                 0,
+                demo_connector_style,
                 eval_playback_index,
                 index + 1 < HOME_SECTIONS.len(),
             );
@@ -297,6 +336,7 @@ fn render_scrolled_sections_snapshot(
     hero: &HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    demo_connector_style: DemoConnectorStyle,
     eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);
@@ -314,6 +354,7 @@ fn render_scrolled_sections_snapshot(
                 *section,
                 eval_playback,
                 0,
+                demo_connector_style,
                 eval_playback_index,
                 index + 1 < HOME_SECTIONS.len(),
             );

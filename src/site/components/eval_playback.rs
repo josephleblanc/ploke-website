@@ -278,9 +278,10 @@ impl EvalPlaybackRun {
             let mut render_y = inner.y.saturating_add(lines.len() as u16);
             for (index, row) in rows.iter().take(revealed).enumerate() {
                 let active = index + 1 == revealed;
+                let marker = if active { "> " } else { "  " };
                 lines.push(Line::from(vec![
                     Span::styled(
-                        if active { "> " } else { "  " },
+                        marker,
                         Style::default().fg(if active {
                             colors::ACCENT
                         } else {
@@ -306,13 +307,17 @@ impl EvalPlaybackRun {
                 if let Some(anchor) = row.anchor {
                     anchors.push((anchor, render_y));
                 }
-                render_y = render_y.saturating_add(1);
+                render_y = render_y.saturating_add(wrapped_line_height(
+                    inner.width,
+                    marker.len() + row.label.len() + 2 + row.text.len(),
+                ));
                 if let Some(detail) = row.detail.as_deref() {
                     lines.push(Line::from(vec![
                         Span::raw("     "),
                         Span::styled(detail, Style::default().fg(colors::MUTED)),
                     ]));
-                    render_y = render_y.saturating_add(1);
+                    render_y =
+                        render_y.saturating_add(wrapped_line_height(inner.width, 5 + detail.len()));
                 }
             }
         }
@@ -475,6 +480,11 @@ impl EvalPlaybackRun {
                 .flatten()
         })
     }
+}
+
+fn wrapped_line_height(width: u16, len: usize) -> u16 {
+    let width = usize::from(width.max(1));
+    len.max(1).div_ceil(width) as u16
 }
 
 #[derive(Debug, Clone)]
@@ -1149,18 +1159,70 @@ fn first_tool_row(items: &[Item], predicate: impl Fn(&str) -> bool) -> Option<De
 
 fn prompt_seed_detail(payload: &Value) -> Option<String> {
     let text = payload.as_str()?;
-    let files = bare_field(text, "files: ");
-    let parts = bare_field(text, "parts: ");
-    let tokens = bare_field(text, "total_tokens: ");
-    Some(match (files, parts, tokens) {
-        (Some(files), Some(parts), Some(tokens)) => {
-            format!("hybrid retrieval seeded {parts} snippets across {files} files ({tokens} tok)")
+    let stats = context_stats_segment(text);
+    let files = stats.and_then(|stats| bare_field(stats, "files: "));
+    let parts = stats.and_then(|stats| bare_field(stats, "parts: "));
+    let tokens = stats
+        .and_then(|stats| bare_field(stats, "total_tokens: "))
+        .or_else(|| bare_field(text, "estimated_total_tokens: "));
+    let truncated = stats.and_then(|stats| bare_field(stats, "truncated_parts: "));
+    let top_files = top_prompt_seed_files(text);
+
+    let mut summary = match (parts, files, tokens) {
+        (Some(parts), Some(files), Some(tokens)) => {
+            format!("dense+sparse seed: {parts} code parts from {files} files, ~{tokens} tok")
         }
-        (Some(files), Some(parts), None) => {
-            format!("hybrid retrieval seeded {parts} snippets across {files} files")
+        (Some(parts), Some(files), None) => {
+            format!("dense+sparse seed: {parts} code parts from {files} files")
         }
-        _ => "hybrid dense + sparse retrieval seeded the first prompt".to_owned(),
-    })
+        _ => "dense+sparse seed assembled initial code context".to_owned(),
+    };
+
+    if let Some(truncated) = truncated {
+        if truncated != "0" {
+            summary.push_str(&format!(" ({truncated} truncated)"));
+        }
+    }
+
+    if !top_files.is_empty() {
+        summary.push_str(" | top hits: ");
+        summary.push_str(&top_files.join(", "));
+    }
+
+    Some(summary)
+}
+
+fn top_prompt_seed_files(text: &str) -> Vec<String> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("file_path: \"") {
+        let after = &rest[start + "file_path: \"".len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        let path = &after[..end];
+        let label = path.rsplit('/').next().unwrap_or(path).to_owned();
+        if let Some((_, count)) = counts.iter_mut().find(|(candidate, _)| *candidate == label) {
+            *count += 1;
+        } else {
+            counts.push((label, 1));
+        }
+        rest = &after[end + 1..];
+    }
+
+    counts.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    counts
+        .into_iter()
+        .take(2)
+        .map(|(label, count)| format!("{label} x{count}"))
+        .collect()
+}
+
+fn context_stats_segment(text: &str) -> Option<&str> {
+    let start = text.find("rag_stats: Some(ContextStats {")?;
+    let rest = &text[start..];
+    let end = rest.find("})").unwrap_or(rest.len());
+    Some(&rest[..end])
 }
 
 fn tool_requested_item(payload: &Value) -> ToolItem {

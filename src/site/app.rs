@@ -37,15 +37,23 @@ pub struct SiteApp {
 
 impl SiteApp {
     pub fn new() -> Self {
-        Self::with_hero_preset(None)
+        Self::with_startup_state(None, None, None)
     }
 
     pub fn with_hero_preset(hero_preset: Option<&str>) -> Self {
+        Self::with_startup_state(hero_preset, None, None)
+    }
+
+    pub fn with_startup_state(
+        hero_preset: Option<&str>,
+        demo_step: Option<usize>,
+        demo_connector_style_index: Option<u16>,
+    ) -> Self {
         Self {
             route: Route::Home,
             data: SiteData,
             shell: SiteShell::new(),
-            home: HomePage::with_hero_preset(hero_preset),
+            home: HomePage::with_startup_state(hero_preset, demo_step, demo_connector_style_index),
             header_nav: SiteHeaderNav::new(),
             selected: None,
             inspector_property: 0,

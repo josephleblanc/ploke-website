@@ -33,6 +33,38 @@ pub struct DemoCallout {
     pub body: &'static str,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct DemoCalloutLayout {
+    rect: Rect,
+    center_y: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoConnectorStyle {
+    Box,
+    Dotted,
+    Threaded,
+    Ascii,
+}
+
+pub const DEMO_CONNECTOR_STYLES: [DemoConnectorStyle; 4] = [
+    DemoConnectorStyle::Box,
+    DemoConnectorStyle::Dotted,
+    DemoConnectorStyle::Threaded,
+    DemoConnectorStyle::Ascii,
+];
+
+impl DemoConnectorStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Box => "box",
+            Self::Dotted => "dotted",
+            Self::Threaded => "threaded",
+            Self::Ascii => "ascii",
+        }
+    }
+}
+
 const CALLOUTS_CONTRAST: &[DemoCallout] = &[
     DemoCallout {
         anchor: DemoAnchor::Prompt,
@@ -232,6 +264,7 @@ pub fn render_demo_section(
     section: HomeSection,
     playback: &EvalPlaybackRun,
     copy_index: u16,
+    connector_style: DemoConnectorStyle,
     playback_index: usize,
     has_next: bool,
 ) {
@@ -300,9 +333,11 @@ pub fn render_demo_section(
     render_demo_connectors(
         buffer,
         connector_rect,
+        playback_rect,
         notes_rect,
         copy.callouts,
         &demo_info,
+        connector_style,
     );
 
     if has_next {
@@ -326,19 +361,9 @@ fn render_demo_callouts(
         return;
     }
 
-    let box_height = 7;
-    let gap = 2;
-    let total_height =
-        callouts.len() as u16 * box_height + callouts.len().saturating_sub(1) as u16 * gap;
-    let top_inset = area.height.saturating_sub(total_height) / 2;
-    let mut y = area.y.saturating_add(top_inset);
-    for callout in callouts {
-        let remaining = area.y.saturating_add(area.height).saturating_sub(y);
-        if remaining < 4 {
-            break;
-        }
-        let height = box_height.min(remaining);
-        let rect = Rect::new(area.x, y, area.width, height);
+    let layouts = demo_callout_layouts(area, callouts.len());
+    for (callout, layout) in callouts.iter().zip(layouts.iter()) {
+        let rect = layout.rect;
         let active = demo_info.is_active(callout.anchor);
         let title_style = if active {
             Style::default()
@@ -374,74 +399,195 @@ fn render_demo_callouts(
             )
             .wrap(Wrap { trim: true })
             .render(rect, buffer);
-        y = y.saturating_add(height).saturating_add(gap);
     }
 }
 
 fn render_demo_connectors(
     buffer: &mut Buffer,
     area: Rect,
+    playback_rect: Rect,
     notes_rect: Rect,
     callouts: &[DemoCallout],
     demo_info: &DemoRenderInfo,
+    style: DemoConnectorStyle,
 ) {
     if area.width < 3 || area.height < 3 {
         return;
     }
 
-    let box_height = 7;
-    let gap = 2;
-    let total_height =
-        callouts.len() as u16 * box_height + callouts.len().saturating_sub(1) as u16 * gap;
-    let top_inset = notes_rect.height.saturating_sub(total_height) / 2;
-    let mut note_y = notes_rect.y.saturating_add(top_inset);
-
-    for callout in callouts {
-        let remaining = notes_rect
-            .y
-            .saturating_add(notes_rect.height)
-            .saturating_sub(note_y);
-        if remaining < 4 {
+    let layouts = demo_callout_layouts(notes_rect, callouts.len());
+    for (index, callout) in callouts.iter().enumerate() {
+        let Some(layout) = layouts.get(index) else {
             break;
-        }
-        let height = box_height.min(remaining);
-        let center_y = note_y.saturating_add(height / 2);
+        };
+        let center_y = layout.center_y;
         if let Some(anchor_y) = demo_info.anchor_y(callout.anchor) {
-            let connector_x = area.x.saturating_add(area.width / 2);
-            let start_x = area.x;
-            let end_x = area.x.saturating_add(area.width.saturating_sub(1));
+            let lane_count = callouts.len().max(1) as u16;
+            let lane = (index as u16).min(lane_count.saturating_sub(1));
+            let lane_span = area.width.saturating_sub(1).max(1);
+            let trunk_x = area
+                .x
+                .saturating_add((lane_span * lane) / lane_count.max(1));
+            let border_x = playback_rect
+                .x
+                .saturating_add(playback_rect.width.saturating_sub(1));
+            let entry_x = area.x.max(border_x);
+            let right_x = layout.rect.x.saturating_sub(1);
+            let anchor_x = playback_rect
+                .x
+                .saturating_add(playback_rect.width.saturating_sub(2));
             let stroke = if demo_info.is_active(callout.anchor) {
                 colors::ACCENT
             } else {
                 colors::BORDER
             };
 
-            for x in start_x..=end_x {
-                draw_connector(buffer, x, anchor_y, '─', stroke);
-            }
-
-            let vertical_start = anchor_y.min(center_y);
-            let vertical_end = anchor_y.max(center_y);
-            for y in vertical_start..=vertical_end {
-                draw_connector(buffer, connector_x, y, '│', stroke);
-            }
-
             draw_connector(
                 buffer,
-                connector_x,
+                anchor_x,
                 anchor_y,
-                if center_y >= anchor_y { '┐' } else { '┘' },
+                connector_glyph(style, GlyphRole::Anchor),
                 stroke,
             );
-            draw_connector(
-                buffer,
-                end_x,
-                center_y,
-                if center_y >= anchor_y { '└' } else { '┌' },
-                stroke,
-            );
+
+            if anchor_y == center_y {
+                for x in entry_x..=right_x {
+                    draw_connector(
+                        buffer,
+                        x,
+                        anchor_y,
+                        connector_glyph(style, GlyphRole::Horizontal),
+                        stroke,
+                    );
+                }
+            } else {
+                for x in entry_x..trunk_x {
+                    draw_connector(
+                        buffer,
+                        x,
+                        anchor_y,
+                        connector_glyph(style, GlyphRole::Horizontal),
+                        stroke,
+                    );
+                }
+                let vertical_start = anchor_y.min(center_y).saturating_add(1);
+                let vertical_end = anchor_y.max(center_y).saturating_sub(1);
+                for y in vertical_start..=vertical_end {
+                    draw_connector(
+                        buffer,
+                        trunk_x,
+                        y,
+                        connector_glyph(style, GlyphRole::Vertical),
+                        stroke,
+                    );
+                }
+                draw_connector(
+                    buffer,
+                    trunk_x,
+                    anchor_y,
+                    if center_y > anchor_y {
+                        connector_glyph(style, GlyphRole::CornerUp)
+                    } else {
+                        connector_glyph(style, GlyphRole::CornerDown)
+                    },
+                    stroke,
+                );
+                draw_connector(
+                    buffer,
+                    trunk_x,
+                    center_y,
+                    if center_y > anchor_y {
+                        connector_glyph(style, GlyphRole::CornerDown)
+                    } else {
+                        connector_glyph(style, GlyphRole::CornerUp)
+                    },
+                    stroke,
+                );
+                for x in trunk_x.saturating_add(1)..=right_x {
+                    draw_connector(
+                        buffer,
+                        x,
+                        center_y,
+                        connector_glyph(style, GlyphRole::Horizontal),
+                        stroke,
+                    );
+                }
+            }
         }
-        note_y = note_y.saturating_add(height).saturating_add(gap);
+    }
+}
+
+fn demo_callout_layouts(area: Rect, count: usize) -> Vec<DemoCalloutLayout> {
+    if count == 0 || area.width < 20 || area.height < 8 {
+        return Vec::new();
+    }
+
+    let box_height = 7;
+    let gap = 2;
+    let total_height = count as u16 * box_height + count.saturating_sub(1) as u16 * gap;
+    let top_inset = area.height.saturating_sub(total_height) / 2;
+    let max_inset = area.width.saturating_sub(24);
+    let inset_pattern = [4_u16, 0_u16, 6_u16];
+    let width_pattern = [34_u16, 39_u16, 33_u16];
+
+    let mut layouts = Vec::with_capacity(count);
+    let mut y = area.y.saturating_add(top_inset);
+    for index in 0..count {
+        let width = width_pattern[index % width_pattern.len()]
+            .min(area.width)
+            .max(24);
+        let inset = inset_pattern[index % inset_pattern.len()].min(max_inset);
+        let rect = Rect::new(
+            area.x.saturating_add(inset),
+            y,
+            width,
+            box_height.min(area.y.saturating_add(area.height).saturating_sub(y)),
+        );
+        layouts.push(DemoCalloutLayout {
+            rect,
+            center_y: rect.y.saturating_add(rect.height / 2),
+        });
+        y = y.saturating_add(box_height).saturating_add(gap);
+    }
+    layouts
+}
+
+#[derive(Clone, Copy)]
+enum GlyphRole {
+    Horizontal,
+    Vertical,
+    CornerUp,
+    CornerDown,
+    Anchor,
+}
+
+fn connector_glyph(style: DemoConnectorStyle, role: GlyphRole) -> char {
+    match style {
+        DemoConnectorStyle::Box => match role {
+            GlyphRole::Horizontal => '─',
+            GlyphRole::Vertical => '│',
+            GlyphRole::CornerUp => '┐',
+            GlyphRole::CornerDown => '└',
+            GlyphRole::Anchor => '●',
+        },
+        DemoConnectorStyle::Dotted => match role {
+            GlyphRole::Horizontal => '·',
+            GlyphRole::Vertical => '⋮',
+            GlyphRole::CornerUp | GlyphRole::CornerDown => '·',
+            GlyphRole::Anchor => '◦',
+        },
+        DemoConnectorStyle::Threaded => match role {
+            GlyphRole::Horizontal => '╌',
+            GlyphRole::Vertical => '╎',
+            GlyphRole::CornerUp | GlyphRole::CornerDown => '╎',
+            GlyphRole::Anchor => '◆',
+        },
+        DemoConnectorStyle::Ascii => match role {
+            GlyphRole::Horizontal => '-',
+            GlyphRole::Vertical => '|',
+            GlyphRole::CornerUp | GlyphRole::CornerDown => '+',
+            GlyphRole::Anchor => '>',
+        },
     }
 }
 
@@ -457,11 +603,13 @@ pub fn render_demo_inspector(
     area: Rect,
     selected_property: usize,
     copy_index: u16,
+    connector_style_index: u16,
     playback_index: usize,
     playback_total: usize,
 ) {
     let copy_selected = selected_property == 0;
-    let playback_selected = selected_property == 1;
+    let connector_selected = selected_property == 1;
+    let playback_selected = selected_property == 2;
     let option = demo_copy(copy_index);
     let lines = vec![
         Line::from(vec![
@@ -500,6 +648,35 @@ pub fn render_demo_inspector(
             ),
         ]),
         Line::from(vec![
+            if connector_selected {
+                Span::styled(">", Style::default().fg(colors::ACCENT))
+            } else {
+                Span::styled(" ", Style::default().fg(colors::MUTED))
+            },
+            Span::styled(" line ", Style::default().fg(colors::TEXT)),
+            Span::styled(
+                connector_style_index.to_string(),
+                if connector_selected {
+                    Style::default()
+                        .fg(colors::BG)
+                        .bg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(colors::ACCENT)
+                },
+            ),
+            Span::styled(
+                format!(
+                    "  [0..{}] {}",
+                    DEMO_CONNECTOR_STYLES.len() - 1,
+                    DEMO_CONNECTOR_STYLES
+                        [connector_style_index as usize % DEMO_CONNECTOR_STYLES.len()]
+                    .label()
+                ),
+                Style::default().fg(colors::MUTED),
+            ),
+        ]),
+        Line::from(vec![
             if playback_selected {
                 Span::styled(">", Style::default().fg(colors::ACCENT))
             } else {
@@ -529,6 +706,14 @@ pub fn render_demo_inspector(
         Line::from(Span::styled(
             option.label,
             Style::default().fg(colors::ACCENT),
+        )),
+        Line::from(Span::styled(
+            format!(
+                "connector {}",
+                DEMO_CONNECTOR_STYLES[connector_style_index as usize % DEMO_CONNECTOR_STYLES.len()]
+                    .label()
+            ),
+            Style::default().fg(colors::TEXT),
         )),
         Line::from(Span::styled(option.body, Style::default().fg(colors::TEXT))),
         Line::raw(""),

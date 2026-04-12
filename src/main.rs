@@ -132,10 +132,36 @@ fn current_browser_hero_preset() -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn current_browser_demo_step() -> Option<usize> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let search = location.search().ok().unwrap_or_default();
+    let hash = location.hash().ok().unwrap_or_default();
+    parse_search_param(&search, "demo_step")
+        .or_else(|| parse_hash_param(&hash, "demo_step"))
+        .and_then(|value| value.parse::<usize>().ok())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn current_browser_demo_line() -> Option<u16> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let search = location.search().ok().unwrap_or_default();
+    let hash = location.hash().ok().unwrap_or_default();
+    parse_search_param(&search, "demo_line")
+        .or_else(|| parse_hash_param(&hash, "demo_line"))
+        .and_then(|value| value.parse::<u16>().ok())
+}
+
+#[cfg(target_arch = "wasm32")]
 fn run_multi_surface_site() -> io::Result<()> {
     let hero_preset = current_browser_hero_preset();
-    let site = Rc::new(RefCell::new(site::SiteApp::with_hero_preset(
+    let demo_step = current_browser_demo_step();
+    let demo_line = current_browser_demo_line();
+    let site = Rc::new(RefCell::new(site::SiteApp::with_startup_state(
         hero_preset.as_deref(),
+        demo_step,
+        demo_line,
     )));
     let header_router = Rc::new(InputRouter::new());
     let body_router = Rc::new(InputRouter::new());
@@ -507,8 +533,15 @@ impl InputTarget for SiteSurfaceTarget<'_> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct SiteStartup {
+    hero_preset: Option<String>,
+    demo_step: Option<usize>,
+    demo_line: Option<u16>,
+}
+
 enum RuntimeKind {
-    Site(Option<String>),
+    Site(SiteStartup),
     Prototype(String),
 }
 
@@ -520,9 +553,11 @@ enum Runtime {
 impl Runtime {
     fn new(kind: RuntimeKind) -> Self {
         match kind {
-            RuntimeKind::Site(hero_preset) => {
-                Self::Site(site::SiteApp::with_hero_preset(hero_preset.as_deref()))
-            }
+            RuntimeKind::Site(startup) => Self::Site(site::SiteApp::with_startup_state(
+                startup.hero_preset.as_deref(),
+                startup.demo_step,
+                startup.demo_line,
+            )),
             RuntimeKind::Prototype(name) => Self::Prototype(
                 prototype_by_name(&name)
                     .expect("prototype names are validated before constructing the runtime"),
@@ -969,21 +1004,45 @@ fn resolve_runtime_kind(args: &[String]) -> io::Result<RuntimeKind> {
         }
     }
 
-    Ok(RuntimeKind::Site(initial_hero_preset(args)))
+    Ok(RuntimeKind::Site(initial_site_startup(args)))
 }
 
-fn initial_hero_preset(args: &[String]) -> Option<String> {
-    parse_cli_hero_preset(args).or_else(|| {
-        #[cfg(target_arch = "wasm32")]
-        {
-            current_browser_hero_preset()
-        }
+fn initial_site_startup(args: &[String]) -> SiteStartup {
+    SiteStartup {
+        hero_preset: parse_cli_hero_preset(args).or_else(|| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                current_browser_hero_preset()
+            }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            None
-        }
-    })
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                None
+            }
+        }),
+        demo_step: parse_cli_demo_step(args).or_else(|| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                current_browser_demo_step()
+            }
+
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                None
+            }
+        }),
+        demo_line: parse_cli_demo_line(args).or_else(|| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                current_browser_demo_line()
+            }
+
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                None
+            }
+        }),
+    }
 }
 
 fn parse_cli_hero_preset(args: &[String]) -> Option<String> {
@@ -991,6 +1050,32 @@ fn parse_cli_hero_preset(args: &[String]) -> Option<String> {
     while index < args.len() {
         if args[index] == "--hero" {
             return args.get(index + 1).cloned();
+        }
+        index += 1;
+    }
+    None
+}
+
+fn parse_cli_demo_step(args: &[String]) -> Option<usize> {
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--demo-step" {
+            return args
+                .get(index + 1)
+                .and_then(|value| value.parse::<usize>().ok());
+        }
+        index += 1;
+    }
+    None
+}
+
+fn parse_cli_demo_line(args: &[String]) -> Option<u16> {
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--demo-line" {
+            return args
+                .get(index + 1)
+                .and_then(|value| value.parse::<u16>().ok());
         }
         index += 1;
     }
@@ -1056,7 +1141,10 @@ fn strip_prototype_args(args: &[String]) -> Vec<String> {
     let mut filtered = Vec::with_capacity(args.len());
     let mut index = 0;
     while index < args.len() {
-        if matches!(args[index].as_str(), "--prototype" | "--hero") {
+        if matches!(
+            args[index].as_str(),
+            "--prototype" | "--hero" | "--demo-step" | "--demo-line"
+        ) {
             index += 2;
             continue;
         }
