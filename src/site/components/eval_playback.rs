@@ -1,11 +1,9 @@
 #![allow(dead_code)]
 
-use std::time::Duration;
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Borders, Paragraph, Widget, Wrap},
 };
@@ -15,95 +13,16 @@ use serde_json::{Map, Value};
 use crate::ui::chrome::colors;
 
 const LOCAL_RAW_RUN_PATH: &str = "data/evals/raw/ripgrep-2209-agent-turn-summary.json";
-const FALLBACK_RAW_RUN_JSON: &str = r#"
-{
-  "task_id": "BurntSushi__ripgrep-2209",
-  "selected_model": "qwen/qwen3.6-plus",
-  "issue_prompt": "Solve the following benchmark issue.\nTitle: printer: fix duplicative replacement in multiline mode\nUse the repository tools to inspect the code, make the minimal fix, and finish by producing the patch output.",
-  "user_message_id": "user-1",
-  "events": [
-    {
-      "DebugCommand": "AddUserMessage { content: \"Solve the benchmark issue\" }"
-    },
-    {
-      "LlmEvent": "ChatCompletion(Request { request_msg_id: assistant-1 })"
-    },
-    {
-      "MessageUpdated": {
-        "id": "assistant-1",
-        "kind": "assistant",
-        "status": "Generating",
-        "tool_call_id": null,
-        "content_len": 10,
-        "content_preview": "Pending..."
-      }
-    },
-    {
-      "ToolRequested": {
-        "request_id": "req-1",
-        "parent_id": "assistant-1",
-        "call_id": "call_1234567890abcdef",
-        "tool": "read_file"
-      }
-    },
-    {
-      "ToolCompleted": {
-        "request_id": "req-1",
-        "parent_id": "assistant-1",
-        "call_id": "call_1234567890abcdef",
-        "tool": "read_file"
-      }
-    },
-    {
-      "MessageUpdated": {
-        "id": "assistant-1",
-        "kind": "assistant",
-        "status": "Completed",
-        "tool_call_id": null,
-        "content_len": 89,
-        "content_preview": "I found the multiline replacement path and can patch the extra range check next."
-      }
-    },
-    {
-      "ToolRequested": {
-        "request_id": "req-2",
-        "parent_id": "assistant-1",
-        "call_id": "call_abcdef1234567890",
-        "tool": "apply_patch"
-      }
-    },
-    {
-      "ToolCompleted": {
-        "request_id": "req-2",
-        "parent_id": "assistant-1",
-        "call_id": "call_abcdef1234567890",
-        "tool": "apply_patch"
-      }
-    },
-    {
-      "ToolRequested": {
-        "request_id": "req-3",
-        "parent_id": "assistant-1",
-        "call_id": "call_4242424242424242",
-        "tool": "cargo_test"
-      }
-    },
-    {
-      "ToolCompleted": {
-        "request_id": "req-3",
-        "parent_id": "assistant-1",
-        "call_id": "call_4242424242424242",
-        "tool": "cargo_test"
-      }
-    },
-    {
-      "TurnFinished": {
-        "turn_number": 1
-      }
-    }
-  ]
-}
-"#;
+const FALLBACK_RAW_RUN_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/data/evals/raw/ripgrep-2209-agent-turn-summary.json"
+));
+const PLAYBACK_WINDOW_ROWS: usize = 20;
+const DEBUG_COLOR: Color = Color::Rgb(126, 156, 196);
+const MESSAGE_COLOR: Color = Color::Rgb(240, 198, 116);
+const TOOL_COLOR: Color = Color::Rgb(106, 227, 153);
+const TOOL_DONE_COLOR: Color = Color::Rgb(91, 214, 129);
+const TOOL_FAIL_COLOR: Color = Color::Rgb(255, 111, 97);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct EvalPlaybackSource {
@@ -145,6 +64,10 @@ pub struct EvalPlaybackRun {
 }
 
 impl EvalPlaybackRun {
+    pub fn display_len(&self) -> usize {
+        self.display_items().len()
+    }
+
     pub fn event_counts(&self) -> Vec<(ImportedEventKind, usize)> {
         let mut counts = Vec::<(ImportedEventKind, usize)>::new();
         for event in &self.events {
@@ -167,7 +90,7 @@ impl EvalPlaybackRun {
     pub fn active_window<'a>(
         &'a self,
         filter: &EvalPlaybackFilter,
-        elapsed: Duration,
+        active_index: usize,
         rows: usize,
     ) -> EvalPlaybackWindow<'a> {
         let filtered = self.filtered(filter);
@@ -180,8 +103,7 @@ impl EvalPlaybackRun {
             };
         }
 
-        let ticks = (elapsed.as_millis() / 850) as usize;
-        let active_index = ticks % total;
+        let active_index = active_index.min(total.saturating_sub(1));
         let mut start = active_index.saturating_add(1).saturating_sub(rows);
         let mut end = (start + rows).min(total);
         if active_index >= end {
@@ -213,7 +135,7 @@ impl EvalPlaybackRun {
             .import()
     }
 
-    pub fn render_demo(&self, buffer: &mut Buffer, area: Rect, elapsed: Duration) {
+    pub fn render_demo(&self, buffer: &mut Buffer, area: Rect, active_index: usize) {
         if area.width < 42 || area.height < 14 {
             return;
         }
@@ -230,10 +152,25 @@ impl EvalPlaybackRun {
         let inner = outer.inner(area);
         outer.render(area, buffer);
 
-        let window = self.active_window(&EvalPlaybackFilter::curated(), elapsed, 5);
+        let items = self.display_items();
+        let total = items.len();
+        let active_index = active_index.min(total.saturating_sub(1));
+        let mut start = active_index
+            .saturating_add(1)
+            .saturating_sub(PLAYBACK_WINDOW_ROWS);
+        let mut end = (start + PLAYBACK_WINDOW_ROWS).min(total);
+        if active_index >= end {
+            start = active_index;
+            end = (active_index + 1).min(total);
+        }
+        if end.saturating_sub(start) < PLAYBACK_WINDOW_ROWS {
+            start = end.saturating_sub(PLAYBACK_WINDOW_ROWS);
+        }
+        let window = &items[start..end];
         let counts = self.event_counts();
         let tool_count = count_for(&counts, ImportedEventKind::ToolRequested);
         let message_count = count_for(&counts, ImportedEventKind::MessageUpdated);
+        let debug_count = count_for(&counts, ImportedEventKind::DebugCommand);
 
         let mut lines = vec![
             Line::from(vec![
@@ -279,7 +216,7 @@ impl EvalPlaybackRun {
             Line::from(vec![
                 Span::styled("events ", Style::default().fg(colors::MUTED)),
                 Span::styled(
-                    format!("{}/{}", window.active_index.saturating_add(1), window.total),
+                    format!("{}/{}", active_index.saturating_add(1), total),
                     Style::default().fg(colors::TEXT),
                 ),
                 Span::raw("   "),
@@ -288,18 +225,28 @@ impl EvalPlaybackRun {
                 Span::raw("   "),
                 Span::styled("msgs ", Style::default().fg(colors::MUTED)),
                 Span::styled(message_count.to_string(), Style::default().fg(colors::TEXT)),
+                Span::raw("   "),
+                Span::styled("debug ", Style::default().fg(colors::MUTED)),
+                Span::styled(debug_count.to_string(), Style::default().fg(colors::TEXT)),
+            ]),
+            Line::from(vec![
+                Span::styled("controls ", Style::default().fg(colors::MUTED)),
+                Span::styled(
+                    "left/right or p/n steps the record",
+                    Style::default().fg(colors::TEXT),
+                ),
             ]),
             Line::raw(""),
         ];
 
-        if window.events.is_empty() {
+        if window.is_empty() {
             lines.push(Line::from(Span::styled(
                 "No playback events available.",
                 Style::default().fg(colors::MUTED),
             )));
         } else {
-            for (offset, event) in window.events.iter().enumerate() {
-                let active = offset + 1 == window.events.len();
+            for (offset, item) in window.iter().enumerate() {
+                let active = offset + 1 == window.len();
                 lines.push(Line::from(vec![
                     Span::styled(
                         if active { "> " } else { "  " },
@@ -310,9 +257,9 @@ impl EvalPlaybackRun {
                         }),
                     ),
                     Span::styled(
-                        kind_label(event.kind),
+                        item.label(),
                         Style::default()
-                            .fg(if active { colors::TEXT } else { colors::MUTED })
+                            .fg(item.color(active))
                             .add_modifier(if active {
                                 Modifier::BOLD
                             } else {
@@ -321,8 +268,12 @@ impl EvalPlaybackRun {
                     ),
                     Span::raw("  "),
                     Span::styled(
-                        event.summary.as_str(),
-                        Style::default().fg(if active { colors::TEXT } else { colors::MUTED }),
+                        item.text(),
+                        Style::default().fg(if active {
+                            colors::TEXT
+                        } else {
+                            item.color(false)
+                        }),
                     ),
                 ]));
             }
@@ -331,6 +282,75 @@ impl EvalPlaybackRun {
         Paragraph::new(Text::from(lines))
             .wrap(Wrap { trim: true })
             .render(inner, buffer);
+    }
+
+    fn display_items(&self) -> Vec<Item> {
+        let mut items = Vec::with_capacity(self.events.len());
+        for event in &self.events {
+            match event.kind {
+                ImportedEventKind::MessageUpdated => {
+                    if let Some(message) = item_from_message_snapshot(&event.raw_payload) {
+                        items.push(Item::Message(message));
+                    }
+                }
+                ImportedEventKind::ToolRequested => {
+                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
+                    let call_id = field_str(&event.raw_payload, "call_id")
+                        .map(short_id)
+                        .unwrap_or_else(|| "unknown".to_owned());
+                    items.push(Item::Tool(ToolItem {
+                        text: format!("{tool} requested ({call_id})"),
+                        state: ToolState::Requested,
+                    }));
+                }
+                ImportedEventKind::ToolCompleted => {
+                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
+                    let call_id = field_str(&event.raw_payload, "call_id")
+                        .map(short_id)
+                        .unwrap_or_else(|| "unknown".to_owned());
+                    items.push(Item::Tool(ToolItem {
+                        text: format!("{tool} completed ({call_id})"),
+                        state: ToolState::Completed,
+                    }));
+                }
+                ImportedEventKind::ToolFailed => {
+                    let tool = field_str(&event.raw_payload, "tool").unwrap_or("tool");
+                    let call_id = field_str(&event.raw_payload, "call_id")
+                        .map(short_id)
+                        .unwrap_or_else(|| "unknown".to_owned());
+                    items.push(Item::Tool(ToolItem {
+                        text: format!("{tool} failed ({call_id})"),
+                        state: ToolState::Failed,
+                    }));
+                }
+                ImportedEventKind::LlmRequest => items.push(Item::Note(NoteItem {
+                    label: "llm",
+                    text: "request started".to_owned(),
+                    color: colors::ACCENT,
+                })),
+                ImportedEventKind::LlmPromptConstructed => items.push(Item::Note(NoteItem {
+                    label: "prompt",
+                    text: "prompt constructed".to_owned(),
+                    color: colors::ACCENT,
+                })),
+                ImportedEventKind::TurnFinished => items.push(Item::Note(NoteItem {
+                    label: "turn",
+                    text: "turn finished".to_owned(),
+                    color: colors::SUCCESS,
+                })),
+                ImportedEventKind::DebugCommand => {
+                    if let Some(item) = item_from_debug_command(&event.raw_payload) {
+                        items.push(item);
+                    } else {
+                        items.push(Item::Debug(trim_preview(&event.summary)));
+                    }
+                }
+                ImportedEventKind::LlmResponse | ImportedEventKind::Unknown => {
+                    items.push(Item::Debug(trim_preview(&event.summary)));
+                }
+            }
+        }
+        items
     }
 }
 
@@ -349,6 +369,126 @@ pub struct ImportedEvalEvent {
     pub summary: String,
     pub raw_kind: String,
     pub raw_payload: Value,
+}
+
+#[derive(Debug, Clone)]
+enum Item {
+    Message(MessageItem),
+    Tool(ToolItem),
+    Note(NoteItem),
+    Debug(String),
+}
+
+impl Item {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Message(item) => item.role.label(),
+            Self::Tool(item) => item.state.label(),
+            Self::Note(item) => item.label,
+            Self::Debug(_) => "debug",
+        }
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Self::Message(item) => &item.text,
+            Self::Tool(item) => &item.text,
+            Self::Note(item) => &item.text,
+            Self::Debug(text) => text,
+        }
+    }
+
+    fn color(&self, active: bool) -> Color {
+        if active {
+            return colors::TEXT;
+        }
+        match self {
+            Self::Message(item) => item.role.color(),
+            Self::Tool(item) => item.state.color(),
+            Self::Note(item) => item.color,
+            Self::Debug(_) => DEBUG_COLOR,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct MessageItem {
+    role: Role,
+    text: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Role {
+    User,
+    Assistant,
+    Tool,
+    System,
+    Other,
+}
+
+impl Role {
+    fn label(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Assistant => "assistant",
+            Self::Tool => "tool",
+            Self::System => "system",
+            Self::Other => "message",
+        }
+    }
+
+    fn color(self) -> Color {
+        match self {
+            Self::Tool => TOOL_COLOR,
+            _ => MESSAGE_COLOR,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ToolItem {
+    text: String,
+    state: ToolState,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ToolState {
+    Requested,
+    Completed,
+    Failed,
+}
+
+impl ToolState {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Requested => "tool req",
+            Self::Completed => "tool ok",
+            Self::Failed => "tool err",
+        }
+    }
+
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Requested => "requested",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn color(self) -> Color {
+        match self {
+            Self::Requested => TOOL_COLOR,
+            Self::Completed => TOOL_DONE_COLOR,
+            Self::Failed => TOOL_FAIL_COLOR,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct NoteItem {
+    label: &'static str,
+    text: String,
+    color: Color,
 }
 
 impl ImportedEvalEvent {
@@ -412,6 +552,7 @@ impl ImportedEventKind {
 pub struct EvalPlaybackFilter {
     pub include_debug_commands: bool,
     pub include_message_updates: bool,
+    pub assistant_messages_only: bool,
     pub include_prompt_construction: bool,
     pub include_unknown: bool,
 }
@@ -421,6 +562,7 @@ impl EvalPlaybackFilter {
         Self {
             include_debug_commands: false,
             include_message_updates: true,
+            assistant_messages_only: true,
             include_prompt_construction: false,
             include_unknown: false,
         }
@@ -430,7 +572,8 @@ impl EvalPlaybackFilter {
         match event.kind {
             ImportedEventKind::DebugCommand => self.include_debug_commands,
             ImportedEventKind::MessageUpdated => {
-                self.include_message_updates && is_curated_message_event(event)
+                self.include_message_updates
+                    && (!self.assistant_messages_only || is_curated_message_event(event))
             }
             ImportedEventKind::LlmPromptConstructed => self.include_prompt_construction,
             ImportedEventKind::Unknown => self.include_unknown,
@@ -444,6 +587,7 @@ impl Default for EvalPlaybackFilter {
         Self {
             include_debug_commands: true,
             include_message_updates: true,
+            assistant_messages_only: false,
             include_prompt_construction: true,
             include_unknown: true,
         }
@@ -531,6 +675,100 @@ fn is_curated_message_event(event: &ImportedEvalEvent) -> bool {
         .is_some_and(|kind| kind == "assistant")
 }
 
+fn item_from_message_snapshot(payload: &Value) -> Option<MessageItem> {
+    let role = role_from_str(field_str(payload, "kind")?);
+    let status = field_str(payload, "status").unwrap_or("Unknown");
+    let preview = field_str(payload, "content_preview").unwrap_or("content unavailable");
+    Some(MessageItem {
+        role,
+        text: format!("{status}: {}", trim_preview(preview)),
+    })
+}
+
+fn item_from_debug_command(payload: &Value) -> Option<Item> {
+    let text = payload.as_str()?;
+    if text.starts_with("UpdateMessage {") {
+        let content = quoted_field(text, "content: Some(")?;
+        let status = bare_field(text, "status: Some(").unwrap_or("Completed");
+        return Some(Item::Message(MessageItem {
+            role: Role::Assistant,
+            text: format!("{status}: {}", trim_preview(&content)),
+        }));
+    }
+    if text.starts_with("AddMessageImmediate {") {
+        let content = quoted_field(text, "msg: ")?;
+        let kind = bare_field(text, "kind: ").unwrap_or("Assistant");
+        return Some(Item::Message(MessageItem {
+            role: role_from_str(kind),
+            text: trim_preview(&content),
+        }));
+    }
+    if text.starts_with("AddMessageTool {") {
+        let content = quoted_field(text, "msg: ")?;
+        return Some(Item::Message(MessageItem {
+            role: Role::Tool,
+            text: trim_preview(&content),
+        }));
+    }
+    if text.starts_with("UpdateContextTokens {") {
+        return None;
+    }
+    Some(Item::Debug(leading_token(text)))
+}
+
+fn role_from_str(value: &str) -> Role {
+    match value {
+        "user" | "User" => Role::User,
+        "assistant" | "Assistant" => Role::Assistant,
+        "tool" | "Tool" => Role::Tool,
+        "system" | "System" => Role::System,
+        _ => Role::Other,
+    }
+}
+
+fn field_str<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
+    payload.get(key).and_then(Value::as_str)
+}
+
+fn bare_field<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let start = text.find(prefix)? + prefix.len();
+    let rest = &text[start..];
+    let end = rest
+        .find(')')
+        .or_else(|| rest.find(','))
+        .unwrap_or(rest.len());
+    Some(rest[..end].trim())
+}
+
+fn quoted_field(text: &str, prefix: &str) -> Option<String> {
+    let start = text.find(prefix)? + prefix.len();
+    let rest = &text[start..];
+    let mut chars = rest.char_indices();
+    let (_, first) = chars.next()?;
+    if first != '"' {
+        return None;
+    }
+    let mut escaped = false;
+    let mut end_idx = None;
+    for (idx, ch) in chars {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => {
+                end_idx = Some(idx);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let end = end_idx?;
+    let encoded = &rest[1..end];
+    serde_json::from_str::<String>(&format!("\"{encoded}\"")).ok()
+}
+
 fn summarize_tool_event(payload: &Value, verb: &str) -> String {
     let tool = payload
         .get("tool")
@@ -558,6 +796,24 @@ fn count_for(counts: &[(ImportedEventKind, usize)], kind: ImportedEventKind) -> 
         .iter()
         .find_map(|(candidate, count)| (*candidate == kind).then_some(*count))
         .unwrap_or(0)
+}
+
+fn event_color(kind: ImportedEventKind, active: bool) -> Color {
+    if active {
+        return colors::TEXT;
+    }
+    match kind {
+        ImportedEventKind::DebugCommand => DEBUG_COLOR,
+        ImportedEventKind::MessageUpdated => MESSAGE_COLOR,
+        ImportedEventKind::ToolRequested => TOOL_COLOR,
+        ImportedEventKind::ToolCompleted => TOOL_DONE_COLOR,
+        ImportedEventKind::ToolFailed => TOOL_FAIL_COLOR,
+        ImportedEventKind::LlmRequest
+        | ImportedEventKind::LlmPromptConstructed
+        | ImportedEventKind::LlmResponse => colors::ACCENT,
+        ImportedEventKind::TurnFinished => colors::SUCCESS,
+        ImportedEventKind::Unknown => colors::MUTED,
+    }
 }
 
 fn kind_label(kind: ImportedEventKind) -> &'static str {
@@ -605,8 +861,6 @@ fn short_id(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::{EvalPlaybackFilter, EvalPlaybackSource, ImportedEventKind, RawEvalEvent};
 
     #[test]
@@ -655,12 +909,8 @@ mod tests {
         let source = EvalPlaybackSource::from_json_str(SAMPLE_RUN).expect("valid run");
         let run = source.import();
 
-        let early = run.active_window(&EvalPlaybackFilter::curated(), Duration::ZERO, 3);
-        let later = run.active_window(
-            &EvalPlaybackFilter::curated(),
-            Duration::from_millis(2500),
-            3,
-        );
+        let early = run.active_window(&EvalPlaybackFilter::curated(), 0, 3);
+        let later = run.active_window(&EvalPlaybackFilter::curated(), 2, 3);
 
         assert_ne!(early.active_index, later.active_index);
     }

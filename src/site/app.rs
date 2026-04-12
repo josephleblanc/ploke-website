@@ -271,6 +271,9 @@ impl SiteApp {
             self.home
                 .hero()
                 .render_inspector(frame, area, self.inspector_property);
+        } else if selected == ElementId::SECTION_DEMO {
+            self.home
+                .render_demo_inspector(frame, area, self.inspector_property);
         } else {
             self.shell
                 .render_inspector(frame, area, selected, self.inspector_property);
@@ -318,6 +321,9 @@ impl SiteApp {
             self.home
                 .hero_mut()
                 .handle_inspector_key(key_event.code, self.inspector_property);
+        } else if selected == ElementId::SECTION_DEMO {
+            self.home
+                .handle_demo_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
                 .handle_inspector_key(selected, key_event.code, self.inspector_property);
@@ -347,6 +353,8 @@ impl SiteApp {
                     || {
                         if selected == self.home.hero().inspect_id() {
                             self.home.hero().property_count()
+                        } else if selected == ElementId::SECTION_DEMO {
+                            self.home.demo_property_count()
                         } else {
                             self.shell.property_count(selected)
                         }
@@ -361,6 +369,7 @@ impl SiteApp {
         id == self.header_nav.inspect_id()
             || self.header_nav.button(id).is_some()
             || id == self.home.hero().inspect_id()
+            || id == ElementId::SECTION_DEMO
             || id == ElementId::HEADER
             || id == ElementId::FOOTER
     }

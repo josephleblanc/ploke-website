@@ -885,6 +885,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
     let id = match target {
         "header" => ElementId::HEADER,
         "hero" | "section.hero" => ElementId::SECTION_HERO,
+        "section.demo" | "demo-section" => ElementId::SECTION_DEMO,
         "nav" | "header.nav" => ElementId::HEADER_NAV,
         "footer" => ElementId::FOOTER,
         "product" | "nav.product" => ElementId::NAV_PRODUCT,
@@ -896,7 +897,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "unknown inspector target: expected header, hero, nav, footer, product, demo, evals, github, license, contact",
+                "unknown inspector target: expected header, hero, section.demo, nav, footer, product, demo, evals, github, license, contact",
             ));
         }
     };

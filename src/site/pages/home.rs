@@ -7,7 +7,10 @@ use crate::{
     site::components::{
         eval_playback::EvalPlaybackRun,
         hero_landing::HeroLanding,
-        section::{render_demo_section, render_section, section_index, HOME_SECTIONS},
+        section::{
+            render_demo_inspector, render_demo_section, render_section, section_index,
+            DEMO_COPY_OPTIONS, HOME_SECTIONS,
+        },
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
 };
@@ -17,6 +20,8 @@ pub struct HomePage {
     scroll: u16,
     hero: HeroLanding,
     eval_playback: EvalPlaybackRun,
+    eval_playback_index: usize,
+    demo_copy_index: u16,
 }
 
 impl Default for HomePage {
@@ -31,6 +36,8 @@ impl HomePage {
             scroll: 0,
             hero: HeroLanding::with_preset(preset),
             eval_playback: EvalPlaybackRun::demo_run(),
+            eval_playback_index: 0,
+            demo_copy_index: 0,
         }
     }
 
@@ -46,6 +53,7 @@ impl HomePage {
             &mut self.hero,
             &self.eval_playback,
             elapsed,
+            self.eval_playback_index,
         );
     }
 
@@ -66,6 +74,7 @@ impl HomePage {
                     &self.hero,
                     &self.eval_playback,
                     elapsed,
+                    self.eval_playback_index,
                 );
                 true
             }
@@ -82,7 +91,8 @@ impl HomePage {
                         area,
                         section,
                         &self.eval_playback,
-                        elapsed,
+                        self.demo_copy_index,
+                        self.eval_playback_index,
                         index + 1 < HOME_SECTIONS.len(),
                     );
                 } else {
@@ -116,6 +126,17 @@ impl HomePage {
 
     pub fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>) {
         match event {
+            InputEvent::Key(key_event) if target == Some(ElementId::SECTION_DEMO) => {
+                match key_event.code {
+                    KeyCode::Right | KeyCode::Char('n') | KeyCode::Char('l') => {
+                        self.advance_eval_playback(1);
+                    }
+                    KeyCode::Left | KeyCode::Char('p') | KeyCode::Char('h') => {
+                        self.advance_eval_playback(-1);
+                    }
+                    _ => {}
+                }
+            }
             InputEvent::Key(key_event) if target == Some(ElementId::BODY) => {
                 let next = match key_event.code {
                     KeyCode::Down | KeyCode::Char('j') => self.scroll.saturating_add(3),
@@ -150,6 +171,8 @@ impl HomePage {
     ) {
         if self.active_section(body) == "hero" {
             out.push(InteractiveRegion::new(ElementId::SECTION_HERO, viewport).focusable());
+        } else if self.active_section(body) == "demo" {
+            out.push(InteractiveRegion::new(ElementId::SECTION_DEMO, viewport).focusable());
         }
     }
 
@@ -159,6 +182,47 @@ impl HomePage {
 
     pub fn hero_mut(&mut self) -> &mut HeroLanding {
         &mut self.hero
+    }
+
+    pub fn demo_property_count(&self) -> usize {
+        1
+    }
+
+    pub fn render_demo_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
+        render_demo_inspector(frame, area, selected_property, self.demo_copy_index);
+    }
+
+    pub fn handle_demo_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
+        if selected_property != 0 {
+            return;
+        }
+        match key {
+            KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+                self.demo_copy_index = (self.demo_copy_index + 1) % DEMO_COPY_OPTIONS.len() as u16;
+            }
+            KeyCode::Char('-') | KeyCode::Left => {
+                self.demo_copy_index = if self.demo_copy_index == 0 {
+                    DEMO_COPY_OPTIONS.len() as u16 - 1
+                } else {
+                    self.demo_copy_index - 1
+                };
+            }
+            KeyCode::Char('r') => {
+                self.demo_copy_index = 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn advance_eval_playback(&mut self, delta: isize) {
+        let total = self.eval_playback.display_len();
+        if total == 0 {
+            self.eval_playback_index = 0;
+            return;
+        }
+        let current = self.eval_playback_index as isize;
+        let next = (current + delta).clamp(0, total.saturating_sub(1) as isize);
+        self.eval_playback_index = next as usize;
     }
 }
 
@@ -170,6 +234,7 @@ fn render_scrolled_sections(
     hero: &mut HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -185,7 +250,8 @@ fn render_scrolled_sections(
                 rect,
                 *section,
                 eval_playback,
-                elapsed,
+                0,
+                eval_playback_index,
                 index + 1 < HOME_SECTIONS.len(),
             );
         } else {
@@ -209,6 +275,7 @@ fn render_scrolled_sections_snapshot(
     hero: &HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
+    eval_playback_index: usize,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -224,7 +291,8 @@ fn render_scrolled_sections_snapshot(
                 rect,
                 *section,
                 eval_playback,
-                elapsed,
+                0,
+                eval_playback_index,
                 index + 1 < HOME_SECTIONS.len(),
             );
         } else {
