@@ -56,7 +56,7 @@ pub struct PlokeHeaderNavScope;
 
 impl HeaderNavScope for PlokeHeaderNavScope {
     const ALIGN_X: AlignX = AlignX::Right;
-    const ALIGN_Y: AlignY = AlignY::Bottom;
+    const ALIGN_Y: AlignY = AlignY::Middle;
     const OFFSET_Y: u16 = 0;
     const ROW_HEIGHT: u16 = 1;
     const BUTTON_PADDING_X: u16 = 1;
@@ -280,7 +280,7 @@ impl<S: HeaderNavScope> HeaderNav<S> {
         };
         let base_y = match style.align_y {
             AlignY::Top => area.y,
-            AlignY::Middle => area.y + area.height.saturating_sub(row_height) / 2,
+            AlignY::Middle => area.y + area.height.saturating_sub(row_height).saturating_add(1) / 2,
             AlignY::Bottom => area.y + area.height.saturating_sub(row_height),
         };
         let max_y = area.y + area.height.saturating_sub(row_height);
