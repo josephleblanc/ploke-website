@@ -67,8 +67,8 @@ impl DemoNoteTuning {
 
 pub const DEMO_NOTE_TUNINGS_DEFAULT: [DemoNoteTuning; 3] = [
     DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
-    DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
-    DemoNoteTuning::new(0, 0, 0, RouteHint::HorizontalFirst),
+    DemoNoteTuning::new(0, 3, 0, RouteHint::HorizontalFirst),
+    DemoNoteTuning::new(0, 4, 0, RouteHint::HorizontalFirst),
 ];
 
 pub const DEMO_CONNECTOR_STYLES: [ConnectorStyle; 4] = [
@@ -82,17 +82,17 @@ const CALLOUTS_CONTRAST: &[DemoCallout] = &[
     DemoCallout {
         anchor: DemoAnchor::Prompt,
         title: "Seed the prompt",
-        body: "The run starts with a seeded prompt, not an empty context window. Hybrid dense + sparse retrieval gives the model a starting neighborhood before graph traversal begins.",
+        body: "The run starts seeded, not empty. Dense + sparse retrieval gives the model a starting neighborhood before graph traversal begins.",
     },
     DemoCallout {
         anchor: DemoAnchor::Graph,
         title: "Expand through graph links",
-        body: "Not flat nearest chunks. Pull related definitions and neighbors into view, then follow the structure the codebase already has.",
+        body: "Pull related definitions and neighbors into view, then follow explicit code structure instead of flat nearest chunks.",
     },
     DemoCallout {
         anchor: DemoAnchor::Verify,
         title: "Verify with bounded checks",
-        body: "Not open-ended shell drift. Run focused checks after the edit lands so the loop closes with legible verification.",
+        body: "After the edit lands, run focused checks so the loop closes with bounded, legible verification.",
     },
 ];
 
@@ -287,27 +287,50 @@ pub fn render_demo_section(
     }
 
     let copy = demo_copy(copy_index);
+    let content_inset_x = if area.width < 96 { 2 } else { 4 };
+    let content_inset_y = 2;
     let content = Rect::new(
-        area.x.saturating_add(4),
-        area.y.saturating_add(2),
-        area.width.saturating_sub(8),
-        area.height.saturating_sub(5),
+        area.x.saturating_add(content_inset_x),
+        area.y.saturating_add(content_inset_y),
+        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
+        area.height
+            .saturating_sub(content_inset_y.saturating_add(3)),
     );
+    let stacked_layout = content.width < 96;
     let layout = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(7), Constraint::Min(12)])
-        .split(content);
-    let lower = Layout::default()
-        .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Percentage(54),
-            Constraint::Length(7),
-            Constraint::Percentage(39),
+            Constraint::Length(if stacked_layout { 8 } else { 7 }),
+            Constraint::Min(12),
         ])
-        .split(layout[1]);
-    let playback_rect = lower[0];
-    let connector_rect = lower[1];
-    let notes_rect = lower[2];
+        .split(content);
+    let lower_band = if stacked_layout {
+        layout[1]
+    } else {
+        let target_height = layout[1].height.min(40);
+        Rect::new(layout[1].x, layout[1].y, layout[1].width, target_height)
+    };
+    let (playback_rect, connector_rect, notes_rect) = if stacked_layout {
+        let lower = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Percentage(40),
+                Constraint::Length(1),
+                Constraint::Percentage(59),
+            ])
+            .split(lower_band);
+        (lower[0], Rect::new(0, 0, 0, 0), lower[2])
+    } else {
+        let lower = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(52),
+                Constraint::Length(5),
+                Constraint::Percentage(38),
+            ])
+            .split(lower_band);
+        (inset_rect(lower[0], 1, 1), lower[1], lower[2])
+    };
 
     Paragraph::new(Text::from(vec![
         Line::from(vec![Span::styled(
@@ -344,16 +367,18 @@ pub fn render_demo_section(
 
     let demo_info = playback.render_demo(buffer, playback_rect, playback_index);
     render_demo_callouts(buffer, notes_rect, copy.callouts, note_tunings, &demo_info);
-    render_demo_connectors(
-        buffer,
-        connector_rect,
-        playback_rect,
-        notes_rect,
-        copy.callouts,
-        note_tunings,
-        &demo_info,
-        connector_style,
-    );
+    if !stacked_layout {
+        render_demo_connectors(
+            buffer,
+            connector_rect,
+            playback_rect,
+            notes_rect,
+            copy.callouts,
+            note_tunings,
+            &demo_info,
+            connector_style,
+        );
+    }
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));
@@ -393,10 +418,7 @@ fn render_demo_callouts(
         } else {
             Style::default().fg(colors::MUTED)
         };
-        let mut lines = vec![
-            Line::from(Span::styled(callout.title, title_style)),
-            Line::raw(""),
-        ];
+        let mut lines = vec![Line::from(Span::styled(callout.title, title_style))];
         lines.extend(
             callout
                 .body
@@ -497,10 +519,15 @@ fn demo_callout_layouts(
         return Vec::new();
     }
 
-    let gap = 2;
-    let max_inset = area.width.saturating_sub(24);
+    let single_column = area.width < 42;
+    let gap = if single_column { 0 } else { 2 };
+    let max_inset = if single_column {
+        0
+    } else {
+        area.width.saturating_sub(24)
+    };
     let inset_pattern = [4_u16, 0_u16, 6_u16];
-    let width_pattern = [34_u16, 39_u16, 33_u16];
+    let width_pattern = [31_u16, 35_u16, 30_u16];
     let mut box_heights = Vec::with_capacity(count);
     let mut total_height = 0u16;
     for (index, callout) in callouts.iter().enumerate() {
@@ -508,8 +535,12 @@ fn demo_callout_layouts(
             .get(index)
             .copied()
             .unwrap_or(DEMO_NOTE_TUNINGS_DEFAULT[index % DEMO_NOTE_TUNINGS_DEFAULT.len()]);
-        let width = (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
-            .clamp(24, area.width as i16) as u16;
+        let width = if single_column {
+            area.width
+        } else {
+            (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
+                .clamp(24, area.width as i16) as u16
+        };
         let height = demo_callout_height(*callout, width);
         box_heights.push(height);
         total_height = total_height.saturating_add(height);
@@ -525,10 +556,18 @@ fn demo_callout_layouts(
             .copied()
             .unwrap_or(DEMO_NOTE_TUNINGS_DEFAULT[index % DEMO_NOTE_TUNINGS_DEFAULT.len()]);
         let box_height = box_heights[index];
-        let width = (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
-            .clamp(24, area.width as i16) as u16;
-        let inset = (inset_pattern[index % inset_pattern.len()] as i16 + tuning.inset_dx)
-            .clamp(0, max_inset as i16) as u16;
+        let width = if single_column {
+            area.width
+        } else {
+            (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
+                .clamp(24, area.width as i16) as u16
+        };
+        let inset = if single_column {
+            0
+        } else {
+            (inset_pattern[index % inset_pattern.len()] as i16 + tuning.inset_dx)
+                .clamp(0, max_inset as i16) as u16
+        };
         let y = (cursor_y as i16 + tuning.y_offset).clamp(
             area.y as i16,
             area.y
@@ -559,9 +598,7 @@ fn demo_callout_height(callout: DemoCallout, width: u16) -> u16 {
         .split('\n')
         .map(|line| wrapped_text_lines(line, text_width))
         .sum::<u16>();
-    let text_height = title_lines
-        .saturating_add(1)
-        .saturating_add(body_lines.max(1));
+    let text_height = title_lines.saturating_add(body_lines.max(1));
     text_height.saturating_add(2).max(7)
 }
 
@@ -572,6 +609,17 @@ fn demo_callout_text_rect(inner: Rect) -> Rect {
         inner.y,
         inner.width.saturating_sub(left_lane),
         inner.height,
+    )
+}
+
+fn inset_rect(area: Rect, x: u16, y: u16) -> Rect {
+    let horizontal = x.saturating_mul(2);
+    let vertical = y.saturating_mul(2);
+    Rect::new(
+        area.x.saturating_add(x),
+        area.y.saturating_add(y),
+        area.width.saturating_sub(horizontal),
+        area.height.saturating_sub(vertical),
     )
 }
 

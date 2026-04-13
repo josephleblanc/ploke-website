@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+bin_path="$repo_root/target/debug/cozo-query"
+
+if [[ ! -x "$bin_path" ]]; then
+  printf 'missing built binary: %s\n' "$bin_path" >&2
+  printf 'build it first with:\n' >&2
+  printf '  cargo build --features graph-extract --bin cozo-query\n' >&2
+  exit 1
+fi
+
+exec "$bin_path" "$@"

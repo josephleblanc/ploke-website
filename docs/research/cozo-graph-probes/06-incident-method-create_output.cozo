@@ -1,0 +1,4 @@
+?[source_id, target_id, relation_kind, source_kind, target_kind] :=
+  *syntax_edge { source_id, target_id, relation_kind, source_kind, target_kind @ 'NOW' },
+  source_id == to_uuid("c678d75d-86fb-51d5-92e4-699fcd4685b2") or target_id == to_uuid("c678d75d-86fb-51d5-92e4-699fcd4685b2")
+:order relation_kind

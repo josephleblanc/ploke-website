@@ -1,0 +1,2 @@
+?[id, name, vis_kind] := *struct { id, name, vis_kind @ 'NOW' }
+:limit 12

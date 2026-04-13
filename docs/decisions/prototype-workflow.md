@@ -77,6 +77,15 @@ The baseline workflow is:
 - render the full page at a fixed viewport
 - render one pane in isolation using the rect it receives from the real page layout
 - render sparse animation frames at a few timestamps for timed panes
+- save review snapshots with `tee` into a dated `agent-runs/reviews/...` directory before drawing conclusions
+
+Use a small fixed width matrix instead of improvising widths every run:
+
+- wide desktop review: `140x60` for pane snapshots, `120x52` for body-surface snapshots
+- laptop-tight review: `120x60` for pane snapshots
+- mobile-portrait review: `80x80` for pane snapshots, then tighten further only if the layout already survives there
+
+These are review buckets, not pixel-perfect device emulation. The point is to keep comparisons stable across passes and to make narrow-width regressions obvious early.
 
 Current CLI shape:
 

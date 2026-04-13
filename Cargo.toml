@@ -5,13 +5,42 @@ authors = ["Joseph LeBlanc <joseph.t.leblanc@protonmail.com>"]
 license = "MIT"
 edition = "2021"
 
+# Temporary native-only extraction workflow:
+# `graph-extract` exists so we can inspect real Ploke graph databases and
+# generate compact snapshot assets for the website. This should be removed once
+# the explanation-section graph data is serialized into a stable, site-local
+# snapshot representation and the site no longer needs direct access to Ploke's
+# database crates.
+[features]
+default = []
+graph-extract = ["dep:cozo", "dep:ploke-db", "dep:ploke-test-utils"]
+
 [dependencies]
 ratatui = { version = "0.30.0", default-features = false, features = ["all-widgets", "layout-cache"] }
 color-eyre = "0.6.5"
+futures = "0.3"
 ratzilla = "0.3.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 tachyonfx = { version = "0.23.0", default-features = false, features = ["wasm"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cozo = { version = "0.7.6", optional = true }
+ploke-db = { path = "ploke-symlink/crates/ploke-db", optional = true }
+ploke-test-utils = { path = "ploke-symlink/crates/test-utils", optional = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3.82", features = ["AddEventListenerOptions", "console", "Document", "DomRect", "Element", "EventTarget", "Location", "MouseEvent", "WheelEvent", "Window"] }
+
+[[bin]]
+name = "extract_graph_snapshots"
+path = "src/bin/extract_graph_snapshots.rs"
+required-features = ["graph-extract"]
+
+[[bin]]
+name = "cozo-query"
+path = "src/bin/query_graph_db.rs"
+required-features = ["graph-extract"]
+
+[patch.crates-io]
+graph_builder = { git = "https://github.com/josephleblanc/graph", package = "graph_builder" }

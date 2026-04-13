@@ -1,0 +1,17 @@
+seed[id] := id = to_uuid("ccd60241-4910-5c14-b96b-79bb7c70e3c6")
+
+selected_edge[src, dst, rel] :=
+  *syntax_edge { source_id: src, target_id: dst, relation_kind: rel @ 'NOW' },
+  rel in ["Contains", "StructField", "ImplAssociatedItem", "TraitAssociatedItem", "ModuleImports"]
+
+frontier[node, min(depth)] := seed[node], depth = 0
+frontier[dst, min(depth)] := frontier[src, prev], selected_edge[src, dst, _], depth = prev + 1, depth <= 2
+frontier[src, min(depth)] := frontier[dst, prev], selected_edge[src, dst, _], depth = prev + 1, depth <= 2
+
+bounded_edge[src, dst, rel] :=
+  selected_edge[src, dst, rel],
+  frontier[src, _],
+  frontier[dst, _]
+
+?[src, dst, rel] := bounded_edge[src, dst, rel]
+:limit 100

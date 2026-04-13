@@ -1,10 +1,10 @@
-# Handoff: Demo Section, Shared Inspector + Note Anchor Cleanup
+# Handoff: Product Demo Done For Now, Move To Explanation
 
 Date: `2026-04-12`
 
 ## Current Objective
 
-Continue refining the `02 / product demo` section as a staged, explanatory eval playback, while pushing both connector routing and inspector behavior toward shared website infra instead of demo-only hacks.
+Treat `02 / product demo` as good for now and start the next pass on `03 / explanation`.
 
 The current demo now:
 
@@ -19,24 +19,26 @@ The current demo now:
 - computes callout height from wrapped content instead of using a fixed `7`-row note box
 - renders demo inspector rows through the shared inspector panel renderer
 - allows the `demo` section to be selected by mouse for inspection again; the old click-to-clear workaround in `SiteApp` is gone
+- uses the settled note `y` defaults the user requested:
+  - note `0` -> `0`
+  - note `1` -> `3`
+  - note `2` -> `4`
 
 ## Immediate Next Step
 
-Keep working on the design/content pass, not data import plumbing:
+Begin `03 / explanation` as the next self-contained section pass.
 
-1. Establish explicit target widths for demo review and tune against them.
-   - the CLI snapshots at `140x60`, `120x60`, and `110x60` no longer clip the callout copy
-   - the browser still appears to hit a narrower effective layout case, so the next pass should define concrete review widths instead of relying on one roomy snapshot
+Likely starting direction:
 
-2. Revisit the replay content itself using the raw artifact.
-   - current default playback is still a very curated `11`-row slice
-   - the raw trace clearly contains stronger middle-arc material: `code_item_lookup`, edit attempts, patch application, cargo verification, and final readback
-   - likely outcome: keep one shorter default replay and expose alternate replay variants in the inspector
+1. Use the `hero_code_graph_cathedral_v1` center graph animation as the visual seed.
+2. Make it larger and section-scaled instead of hero-scaled.
+3. Replace decorative/made-up graph motion with a graph that reads as an actual code graph or neighborhood expansion.
+4. Keep the explanation specific to Ploke:
+   - native Rust parsing
+   - structural graph traversal
+   - why this is stronger than flat file stuffing or grep-heavy context assembly
 
-3. Normalize tool-result text further.
-   - request-side path shortening is already decent
-   - completed `read_file`/tool rows can still leak host-specific path details through UI payload summaries in some cases
-   - probably switch those summaries to `.ploke-eval` or repo-relative forms consistently
+Do not reopen demo infra unless the explanation pass exposes a transition problem between sections.
 
 ## Current State
 
@@ -57,23 +59,22 @@ This committed pass adds:
 
 Current outstanding design concern:
 
-- the browser still seems to hit a narrower effective layout than the current CLI review baseline; next work should treat width targets as a first-class design constraint
+- the explanation section still needs a concrete production implementation; the strongest prior reference is the cathedral-style center graph, but it should become more semantically legible in this new role
 
 ## Active Files
 
 Main implementation:
 
-- `src/site/app.rs`
-- `src/site/components/annotation.rs`
-- `src/site/components/eval_playback.rs`
 - `src/site/components/section.rs`
-- `src/site/inspector.rs`
+- `src/ui/prototypes/hero_code_graph_cathedral_v1.rs`
+- `src/ui/prototypes/page_sections_v1.rs`
+- `docs/decisions/site-role-framing.md`
 
 Supporting artifacts:
 
-- `agent-runs/eval-playback/20260411-demo-section/demo-pane.anchor-layout-v9.140x60.txt`
-- `agent-runs/eval-playback/20260411-demo-section/demo-pane.anchor-layout-step11-v10.140x60.txt`
-- `agent-runs/eval-playback/20260411-demo-section/demo-inspector.shared-panel-v2.txt`
+- `agent-runs/eval-playback/20260411-demo-section/demo-pane.note-y-pass.140x60.txt`
+- `docs/concepts/reviews/hero-prototype-ui-review.md`
+- `docs/decisions/site-role-framing.md`
 
 ## Key Decisions In Flight
 
@@ -91,8 +92,7 @@ Supporting artifacts:
    - seeded prompt context
    - graph/context expansion
    - bounded verification
-6. Prefer a shorter default `02 / product demo` and let it transition toward `03 / explanation`.
-   - if a longer story is needed, use an alternate replay variant instead of bloating the default path
+6. `02 / product demo` can stay short if it hands off cleanly into a stronger `03 / explanation` section.
 
 ## Inspector / Input Notes
 
@@ -128,43 +128,37 @@ Important behavior notes:
 Verification:
 
 ```sh
-cargo fmt --all
 cargo check
 ```
 
 Useful snapshots:
 
 ```sh
-cargo run -- --demo-step 10 snapshot pane 140 60 demo
-cargo run -- snapshot inspect 140 60 section.demo 4
 cargo run -- snapshot pane 140 60 demo
-cargo run -- snapshot pane 120 60 demo
-cargo run -- snapshot pane 110 60 demo
+cargo run -- snapshot pane 140 60 explanation
 ```
 
 ## Saved Snapshots
 
-- `agent-runs/eval-playback/20260411-demo-section/demo-pane.anchor-layout-v9.140x60.txt`
-- `agent-runs/eval-playback/20260411-demo-section/demo-pane.anchor-layout-step11-v10.140x60.txt`
-- `agent-runs/eval-playback/20260411-demo-section/demo-inspector.shared-panel-v2.txt`
+- `agent-runs/eval-playback/20260411-demo-section/demo-pane.note-y-pass.140x60.txt`
 
 ## Verification Status
 
 Passing at handoff:
 
-- `cargo fmt --all`
 - `cargo check`
+- `cargo run -- snapshot pane 140 60 demo | tee agent-runs/eval-playback/20260411-demo-section/demo-pane.note-y-pass.140x60.txt`
 
 ## Known Warnings / Blockers
 
 - `src/site/app.rs` still has an existing unused `with_hero_preset` warning
-- CLI snapshots no longer show callout text clipping, but the browser appears to hit a narrower effective case than the current CLI review baseline
-- replay content is still hand-curated in `EvalPlaybackRun::demo_rows()` and should be revisited before calling the section structurally done
+- the explanation section has not been built yet in production-site form
+- if the next section borrows the cathedral motion, it needs a more literal graph/data model than the original atmospheric hero treatment
 
 ## Workflow Rules To Preserve
 
 - Start from the full local eval record and transform/filter downward.
 - Keep `data/evals/raw/` uncommitted.
 - Save review snapshots with `tee` into the run directory.
-- Treat layout iteration and semantic/tool-row refinement as separate passes.
-- Prefer exposing layout controls in the inspector before doing more hard-coded chat-guided layout tweaks.
+- Treat major design directions as self-contained prototype files before promoting shared abstractions.
+- Prefer moving forward into `03 / explanation` rather than reopening `02 / product demo` unless a clear regression appears.

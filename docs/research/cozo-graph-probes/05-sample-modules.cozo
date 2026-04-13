@@ -1,0 +1,4 @@
+?[id, name, path] :=
+  *module { id, name, path @ 'NOW' },
+  *file_mod { owner_id: id, file_path @ 'NOW' }
+:limit 12

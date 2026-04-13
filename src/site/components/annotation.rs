@@ -418,6 +418,23 @@ fn score_path(path: &[Anchor], blocked: &[Rect], used_paths: &[Vec<Anchor>]) -> 
         }
     }
 
+    for segment in path_segments(path) {
+        if segment.len <= 1 {
+            score += 18;
+            if !segment.horizontal {
+                score += 14;
+            }
+        }
+    }
+
+    for pair in path_segments(path).windows(2) {
+        let first = pair[0];
+        let second = pair[1];
+        if first.len <= 1 && second.len <= 1 {
+            score += 40;
+        }
+    }
+
     if let Some(first_turn) = path.windows(3).next() {
         let a = first_turn[0];
         let b = first_turn[1];
@@ -430,6 +447,42 @@ fn score_path(path: &[Anchor], blocked: &[Rect], used_paths: &[Vec<Anchor>]) -> 
     }
 
     score
+}
+
+#[derive(Clone, Copy)]
+struct PathSegment {
+    horizontal: bool,
+    len: u16,
+}
+
+fn path_segments(path: &[Anchor]) -> Vec<PathSegment> {
+    let mut segments: Vec<PathSegment> = Vec::new();
+    for pair in path.windows(2) {
+        let a = pair[0];
+        let b = pair[1];
+        let horizontal = a.y == b.y;
+        let len = if horizontal {
+            a.x.abs_diff(b.x)
+        } else if a.x == b.x {
+            a.y.abs_diff(b.y)
+        } else {
+            0
+        };
+
+        if len == 0 {
+            continue;
+        }
+
+        if let Some(last) = segments.last_mut() {
+            if last.horizontal == horizontal {
+                last.len = last.len.saturating_add(len);
+                continue;
+            }
+        }
+
+        segments.push(PathSegment { horizontal, len });
+    }
+    segments
 }
 
 fn clamp_to_surface(anchor: Anchor, surface: Rect) -> Anchor {

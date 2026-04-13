@@ -1,0 +1,7 @@
+?[relation, count(id)] := *module { id @ 'NOW' }, relation = "module"
+?[relation, count(id)] := *struct { id @ 'NOW' }, relation = "struct"
+?[relation, count(id)] := *enum { id @ 'NOW' }, relation = "enum"
+?[relation, count(id)] := *trait { id @ 'NOW' }, relation = "trait"
+?[relation, count(id)] := *function { id @ 'NOW' }, relation = "function"
+?[relation, count(id)] := *method { id @ 'NOW' }, relation = "method"
+:order relation

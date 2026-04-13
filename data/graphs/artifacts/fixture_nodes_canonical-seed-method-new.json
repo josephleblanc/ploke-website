@@ -1,0 +1,18 @@
+{
+  "fixture": "fixture_nodes_canonical",
+  "source_database": "/home/brasides/code/ploke-dev/ploke-symlink/tests/backup_dbs/fixture_nodes_canonical_2026-04-01.sqlite",
+  "seed": {
+    "id": "511ec1c6-b2f8-5876-bc0c-727602ed908b",
+    "label": "new",
+    "kind": "method"
+  },
+  "nodes": [
+    {
+      "id": "511ec1c6-b2f8-5876-bc0c-727602ed908b",
+      "label": "new",
+      "kind": "method",
+      "role": "seed"
+    }
+  ],
+  "edges": []
+}

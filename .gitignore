@@ -6,3 +6,12 @@
 /web-projects
 /.codex
 /ploke-symlink
+
+# Raw source artifacts used for local exploration only.
+/data/evals/raw/
+
+# Temporary graph extraction probes. Keep curated site-owned graph assets trackable.
+/data/graphs/probes/
+
+# Snapshot and inspector captures under run directories are review scratch, not source.
+/agent-runs/**/*.txt

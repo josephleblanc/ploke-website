@@ -1,0 +1,2 @@
+?[relation_kind, count(source_id)] := *syntax_edge { source_id, target_id, relation_kind @ 'NOW' }
+:order -count(source_id)
