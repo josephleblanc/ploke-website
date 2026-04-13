@@ -1,6 +1,6 @@
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget, Wrap},
@@ -64,6 +64,23 @@ impl DemoNoteTuning {
             y_offset,
             width_delta,
             hint,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CtaState {
+    pub layout_variant: u16,
+    pub copy_variant: u16,
+    pub footer_variant: u16,
+}
+
+impl Default for CtaState {
+    fn default() -> Self {
+        Self {
+            layout_variant: 0,
+            copy_variant: 0,
+            footer_variant: 0,
         }
     }
 }
@@ -196,8 +213,8 @@ pub const HOME_SECTIONS: [HomeSection; 6] = [
     HomeSection {
         id: "explanation",
         eyebrow: "03 / explanation",
-        title: "Make the code graph idea concrete.",
-        role: "Explain native Rust parsing, structural context, and why raw file stuffing is weaker.",
+        title: "Retrieve code through structure, not guesswork.",
+        role: "Rust-native parsing and graph-guided retrieval keep context tighter, more relevant, and easier to trust on real codebases.",
     },
     HomeSection {
         id: "evals",
@@ -208,8 +225,8 @@ pub const HOME_SECTIONS: [HomeSection; 6] = [
     HomeSection {
         id: "cta",
         eyebrow: "05 / call to action",
-        title: "Route the reader without interrupting the story.",
-        role: "GitHub for open source users, Blog for technical depth, Contact for commercial license.",
+        title: "Pick the next path without breaking the flow.",
+        role: "Open source code, technical writing, or a direct commercial conversation.",
     },
     HomeSection {
         id: "more-info",
@@ -225,6 +242,7 @@ pub fn render_section(
     section: HomeSection,
     has_next: bool,
     explanation_state: &ExplanationGraphState,
+    cta_state: &CtaState,
 ) {
     if area.width < 8 || area.height < 6 {
         return;
@@ -232,6 +250,11 @@ pub fn render_section(
 
     if section.id == "explanation" {
         render_explanation_section(buffer, area, section, has_next, explanation_state);
+        return;
+    }
+
+    if section.id == "cta" {
+        render_cta_section(buffer, area, section, has_next, cta_state);
         return;
     }
 
@@ -250,6 +273,7 @@ pub fn render_section(
                 .fg(colors::ACCENT)
                 .add_modifier(Modifier::BOLD),
         )]),
+        Line::raw(""),
         Line::raw(""),
         Line::from(vec![Span::styled(
             section.title,
@@ -285,12 +309,108 @@ pub fn render_section(
     }
 }
 
-fn render_explanation_section(
+#[derive(Clone, Copy)]
+struct CtaRoute {
+    label: &'static str,
+    title: &'static str,
+    body: &'static str,
+    audience: &'static str,
+    action: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct CtaCopySet {
+    kicker: &'static str,
+    routes: [CtaRoute; 3],
+}
+
+const CTA_COPY_SETS: [CtaCopySet; 3] = [
+    CtaCopySet {
+        kicker: "Choose the path that matches how you want to evaluate Ploke.",
+        routes: [
+            CtaRoute {
+                label: "01 / github",
+                title: "See the repo.",
+                body: "Read the code, current rough edges, and what is actually implemented today.",
+                audience: "engineers",
+                action: "Browse source, issues, and recent work.",
+            },
+            CtaRoute {
+                label: "02 / blog",
+                title: "Read the design notes.",
+                body: "Follow the technical argument, tradeoffs, and why the graph-first substrate matters.",
+                audience: "technical readers",
+                action: "Go deeper on the product reasoning.",
+            },
+            CtaRoute {
+                label: "03 / contact",
+                title: "Talk licensing.",
+                body: "If you are evaluating Ploke for real use, start the direct conversation instead of guessing from a landing page.",
+                audience: "commercial teams",
+                action: "Open a licensing or partnership conversation.",
+            },
+        ],
+    },
+    CtaCopySet {
+        kicker: "Three exits: inspect the code, inspect the argument, or talk directly.",
+        routes: [
+            CtaRoute {
+                label: "01 / github",
+                title: "Code first.",
+                body: "Best if you want to validate the Rust, graph tooling, and current repo shape yourself.",
+                audience: "builders",
+                action: "Jump into the repository.",
+            },
+            CtaRoute {
+                label: "02 / blog",
+                title: "Argument first.",
+                body: "Best if you want the architecture notes, design constraints, and tradeoff discussion in prose.",
+                audience: "research-minded readers",
+                action: "Read the longer technical writing.",
+            },
+            CtaRoute {
+                label: "03 / contact",
+                title: "Conversation first.",
+                body: "Best if you are already thinking about fit, licensing, or how this would land in a real team.",
+                audience: "buyers and partners",
+                action: "Reach out directly.",
+            },
+        ],
+    },
+    CtaCopySet {
+        kicker: "Don’t trap the reader here. Give them the next move and get out of the way.",
+        routes: [
+            CtaRoute {
+                label: "01 / github",
+                title: "GitHub",
+                body: "The fastest way to tell whether the project is real.",
+                audience: "open source readers",
+                action: "Read the repo.",
+            },
+            CtaRoute {
+                label: "02 / blog",
+                title: "Blog",
+                body: "The fastest way to get the longer product and technical story.",
+                audience: "people who want context",
+                action: "Read the writing.",
+            },
+            CtaRoute {
+                label: "03 / contact",
+                title: "Contact",
+                body: "The fastest way to talk about licensing or serious use.",
+                audience: "commercial users",
+                action: "Start the conversation.",
+            },
+        ],
+    },
+];
+
+fn render_cta_section(
     buffer: &mut Buffer,
     area: Rect,
     section: HomeSection,
     has_next: bool,
-    explanation_state: &ExplanationGraphState,
+    state: &CtaState,
 ) {
     let content_inset_x = if area.width < 96 { 2 } else { 4 };
     let content_inset_y = 2;
@@ -302,12 +422,12 @@ fn render_explanation_section(
             .saturating_sub(content_inset_y.saturating_add(3)),
     );
 
-    let stacked = content.width < 110;
+    let stacked = content.width < 108;
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(if stacked { 9 } else { 7 }),
-            Constraint::Min(14),
+            Constraint::Length(if stacked { 10 } else { 8 }),
+            Constraint::Min(18),
         ])
         .split(content);
 
@@ -331,12 +451,238 @@ fn render_explanation_section(
         )]),
         Line::raw(""),
         Line::from(vec![
-            Span::styled("goal ", Style::default().fg(colors::ACCENT)),
+            Span::styled("next ", Style::default().fg(colors::ACCENT)),
             Span::styled(
-                "Take one frozen extractor artifact, fit it into a declared frame, and make the resulting footprint measurable enough for website composition.",
+                cta_copy_set(state).kicker,
                 Style::default().fg(colors::TEXT),
             ),
         ]),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(vertical[0], buffer);
+
+    let lower = if stacked || cta_layout_variant(state) == 1 {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(8),
+                Constraint::Length(8),
+                Constraint::Length(8),
+                Constraint::Min(3),
+            ])
+            .split(vertical[1])
+            .to_vec()
+    } else if cta_layout_variant(state) == 2 {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(11),
+                Constraint::Length(11),
+                Constraint::Min(3),
+            ])
+            .split(vertical[1]);
+        let top = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[0]);
+        vec![top[0], top[1], rows[1], rows[2]]
+    } else {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(14), Constraint::Length(4)])
+            .split(vertical[1]);
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+                Constraint::Percentage(33),
+            ])
+            .split(rows[0]);
+        vec![cols[0], cols[1], cols[2], rows[1]]
+    };
+
+    for (route, rect) in cta_copy_set(state).routes.iter().zip(lower.iter().take(3)) {
+        render_cta_route(buffer, *rect, *route);
+    }
+
+    if let Some(footer) = lower.get(3) {
+        render_cta_footer(buffer, *footer, state.footer_variant);
+    }
+
+    if has_next {
+        let y = area.y.saturating_add(area.height.saturating_sub(2));
+        let line = ".".repeat(area.width as usize);
+        Paragraph::new(Line::from(Span::styled(
+            line,
+            Style::default().fg(colors::BORDER),
+        )))
+        .render(Rect::new(area.x, y, area.width, 1), buffer);
+    }
+}
+
+fn render_cta_route(buffer: &mut Buffer, area: Rect, route: CtaRoute) {
+    if area.width < 18 || area.height < 6 {
+        return;
+    }
+
+    let block = Block::bordered()
+        .border_style(Style::default().fg(colors::BORDER))
+        .style(Style::default().bg(colors::PANEL));
+    let inner = block.inner(area);
+    block.render(area, buffer);
+
+    let lanes = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(8), Constraint::Length(5)])
+        .split(inset_rect(inner, 1, 0));
+
+    let text = vec![
+        Line::from(Span::styled(
+            route.label,
+            Style::default()
+                .fg(colors::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::raw(""),
+        Line::from(Span::styled(
+            route.title,
+            Style::default()
+                .fg(colors::TEXT)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::raw(""),
+        Line::from(Span::styled(route.body, Style::default().fg(colors::TEXT))),
+    ];
+
+    Paragraph::new(Text::from(text))
+        .wrap(Wrap { trim: true })
+        .render(lanes[0], buffer);
+
+    let separator = "·".repeat(lanes[1].width as usize);
+    Paragraph::new(Line::from(Span::styled(
+        separator,
+        Style::default().fg(colors::BORDER),
+    )))
+    .render(Rect::new(lanes[1].x, lanes[1].y, lanes[1].width, 1), buffer);
+
+    let meta = vec![
+        Line::from(vec![
+            Span::styled("for ", Style::default().fg(colors::MUTED)),
+            Span::styled(route.audience, Style::default().fg(colors::TEXT)),
+        ]),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled("go ", Style::default().fg(colors::ACCENT)),
+            Span::styled(route.action, Style::default().fg(colors::TEXT)),
+        ]),
+    ];
+
+    Paragraph::new(Text::from(meta))
+        .wrap(Wrap { trim: true })
+        .render(
+            Rect::new(
+                lanes[1].x,
+                lanes[1].y.saturating_add(1),
+                lanes[1].width,
+                lanes[1].height.saturating_sub(1),
+            ),
+            buffer,
+        );
+}
+
+fn render_cta_footer(buffer: &mut Buffer, area: Rect, footer_variant: u16) {
+    if area.width < 24 || area.height < 2 {
+        return;
+    }
+
+    let lines = match footer_variant % 3 {
+        1 => vec![Line::from(Span::styled(
+            "GPL-3.0 for open source work. Business licensing available for commercial deployment.",
+            Style::default().fg(colors::MUTED),
+        ))],
+        2 => vec![Line::from(Span::styled(
+            "Open source by default. Commercial path available when you need one.",
+            Style::default().fg(colors::MUTED),
+        ))],
+        _ => vec![
+            Line::from(vec![
+                Span::styled(
+                    "open core ",
+                    Style::default()
+                        .fg(colors::ACCENT)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    "GPL-3.0 for open source work. Business licensing available for commercial deployment.",
+                    Style::default().fg(colors::MUTED),
+                ),
+            ]),
+            Line::from(Span::styled(
+                "The site should make the path obvious without forcing the same pitch on every reader.",
+                Style::default().fg(colors::MUTED),
+            )),
+        ],
+    };
+
+    Paragraph::new(Text::from(lines))
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true })
+        .render(area, buffer);
+}
+
+fn cta_layout_variant(state: &CtaState) -> u16 {
+    state.layout_variant % 3
+}
+
+fn cta_copy_set(state: &CtaState) -> CtaCopySet {
+    CTA_COPY_SETS[state.copy_variant as usize % CTA_COPY_SETS.len()]
+}
+
+fn render_explanation_section(
+    buffer: &mut Buffer,
+    area: Rect,
+    section: HomeSection,
+    has_next: bool,
+    explanation_state: &ExplanationGraphState,
+) {
+    let content_inset_x = if area.width < 96 { 2 } else { 4 };
+    let content_inset_y = 2;
+    let content = Rect::new(
+        area.x.saturating_add(content_inset_x),
+        area.y.saturating_add(content_inset_y),
+        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
+        area.height
+            .saturating_sub(content_inset_y.saturating_add(3)),
+    );
+
+    let stacked = content.width < 110;
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if stacked { 10 } else { 8 }),
+            Constraint::Min(14),
+        ])
+        .split(content);
+
+    Paragraph::new(Text::from(vec![
+        Line::from(vec![Span::styled(
+            section.eyebrow,
+            Style::default()
+                .fg(colors::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::raw(""),
+        Line::from(vec![Span::styled(
+            section.title,
+            Style::default()
+                .fg(colors::TEXT)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            section.role,
+            Style::default().fg(colors::MUTED),
+        )]),
     ]))
     .wrap(Wrap { trim: true })
     .render(vertical[0], buffer);
@@ -384,13 +730,13 @@ fn explanation_lower_layout(area: Rect, stacked: bool) -> Vec<Rect> {
     if stacked {
         Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(8), Constraint::Min(10)])
+            .constraints([Constraint::Length(10), Constraint::Min(10)])
             .split(area)
             .to_vec()
     } else {
         Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
+            .constraints([Constraint::Percentage(34), Constraint::Percentage(66)])
             .split(area)
             .to_vec()
     }
@@ -867,6 +1213,98 @@ pub fn render_demo_inspector(
             "+/- adjust  r reset  esc close",
         ],
     );
+}
+
+pub fn render_cta_inspector(
+    frame: &mut ratatui::Frame,
+    area: Rect,
+    selected_property: usize,
+    state: &CtaState,
+) {
+    let properties = vec![
+        InspectorPropertyRow {
+            label: "layout",
+            value: match cta_layout_variant(state) {
+                1 => String::from("stack"),
+                2 => String::from("hybrid"),
+                _ => String::from("columns"),
+            },
+            detail: Some(String::from("[0..2] columns / stack / hybrid")),
+        },
+        InspectorPropertyRow {
+            label: "copy",
+            value: match state.copy_variant as usize % CTA_COPY_SETS.len() {
+                1 => String::from("argument"),
+                2 => String::from("blunt"),
+                _ => String::from("default"),
+            },
+            detail: Some(String::from("[0..2] route copy set")),
+        },
+        InspectorPropertyRow {
+            label: "footer",
+            value: match state.footer_variant % 3 {
+                1 => String::from("license"),
+                2 => String::from("quiet"),
+                _ => String::from("full"),
+            },
+            detail: Some(String::from("[0..2] supporting footer tone")),
+        },
+    ];
+
+    inspector::render_property_inspector(
+        frame,
+        area,
+        InspectorHeader {
+            id: crate::ui::input::ElementId::SECTION_CTA,
+            element: "CTA section",
+            relation_label: Some(("goal", "choose the next path")),
+        },
+        &properties,
+        selected_property,
+        &[
+            "]/down next  [/up prev",
+            "PgUp/PgDn move panel",
+            "+/- adjust  r reset  esc close",
+        ],
+    );
+}
+
+pub fn cta_property_count() -> usize {
+    3
+}
+
+pub fn handle_cta_inspector_key(
+    state: &mut CtaState,
+    key: ratzilla::event::KeyCode,
+    selected_property: usize,
+) {
+    match selected_property {
+        0 => cycle_cta_field(&mut state.layout_variant, 3, 0, key),
+        1 => cycle_cta_field(&mut state.copy_variant, CTA_COPY_SETS.len() as u16, 0, key),
+        2 => cycle_cta_field(&mut state.footer_variant, 3, 0, key),
+        _ => {}
+    }
+}
+
+fn cycle_cta_field(field: &mut u16, len: u16, default: u16, key: ratzilla::event::KeyCode) {
+    match key {
+        ratzilla::event::KeyCode::Char('+')
+        | ratzilla::event::KeyCode::Char('=')
+        | ratzilla::event::KeyCode::Right => {
+            *field = (*field + 1) % len.max(1);
+        }
+        ratzilla::event::KeyCode::Char('-') | ratzilla::event::KeyCode::Left => {
+            *field = if *field == 0 {
+                len.saturating_sub(1)
+            } else {
+                *field - 1
+            };
+        }
+        ratzilla::event::KeyCode::Char('r') => {
+            *field = default;
+        }
+        _ => {}
+    }
 }
 
 pub fn section_index(id: &str) -> Option<usize> {

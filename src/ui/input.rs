@@ -17,6 +17,7 @@ impl ElementId {
     pub const SECTION_HERO: Self = Self::SectionNode(graph::SECTION_HERO);
     pub const SECTION_DEMO: Self = Self::SectionNode(graph::SECTION_DEMO);
     pub const SECTION_EXPLANATION: Self = Self::SectionNode(graph::SECTION_EXPLANATION);
+    pub const SECTION_CTA: Self = Self::SectionNode(graph::SECTION_CTA);
     pub const STUDIES: Self = Self::PrototypeNode(PrototypeNodeId::Studies);
     pub const SESSION: Self = Self::PrototypeNode(PrototypeNodeId::Session);
     pub const NAV_PRODUCT: Self = Self::HeaderButtonNode(graph::NAV_PRODUCT);

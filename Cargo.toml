@@ -14,6 +14,7 @@ edition = "2021"
 [features]
 default = []
 graph-extract = ["dep:cozo", "dep:ploke-db", "dep:ploke-test-utils"]
+dev-ui = []
 
 [dependencies]
 arrayvec = "0.7.6"

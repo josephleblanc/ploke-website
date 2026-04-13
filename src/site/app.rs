@@ -280,6 +280,10 @@ impl SiteApp {
             let layout = self.shell.layout(viewport);
             self.last_body_area = layout.body;
             let _ = self.home.scroll_to_section("explanation", layout.body);
+        } else if selected == ElementId::SECTION_CTA {
+            let layout = self.shell.layout(viewport);
+            self.last_body_area = layout.body;
+            let _ = self.home.scroll_to_section("cta", layout.body);
         }
 
         self.show_inspector_for_snapshot(selected, property)
@@ -320,6 +324,9 @@ impl SiteApp {
         } else if selected == ElementId::SECTION_EXPLANATION {
             self.home
                 .render_explanation_inspector(frame, area, self.inspector_property);
+        } else if selected == ElementId::SECTION_CTA {
+            self.home
+                .render_cta_inspector(frame, area, self.inspector_property);
         } else {
             self.shell
                 .render_inspector(frame, area, selected, self.inspector_property);
@@ -373,6 +380,9 @@ impl SiteApp {
         } else if selected == ElementId::SECTION_EXPLANATION {
             self.home
                 .handle_explanation_inspector_key(key_event.code, self.inspector_property);
+        } else if selected == ElementId::SECTION_CTA {
+            self.home
+                .handle_cta_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
                 .handle_inspector_key(selected, key_event.code, self.inspector_property);
@@ -406,6 +416,8 @@ impl SiteApp {
                             self.home.demo_property_count()
                         } else if selected == ElementId::SECTION_EXPLANATION {
                             self.home.explanation_property_count()
+                        } else if selected == ElementId::SECTION_CTA {
+                            self.home.cta_property_count()
                         } else {
                             self.shell.property_count(selected)
                         }
@@ -422,6 +434,7 @@ impl SiteApp {
             || id == self.home.hero().inspect_id()
             || id == ElementId::SECTION_DEMO
             || id == ElementId::SECTION_EXPLANATION
+            || id == ElementId::SECTION_CTA
             || id == ElementId::HEADER
             || id == ElementId::FOOTER
     }

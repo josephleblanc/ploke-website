@@ -3,7 +3,7 @@ use std::{cmp::Ordering, sync::OnceLock};
 use arrayvec::ArrayVec;
 use ratatui::{
     buffer::Buffer,
-    layout::Rect,
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget, Wrap},
@@ -36,6 +36,12 @@ const DEFAULT_HORIZONTAL_GAP: u16 = 1;
 const DEFAULT_VERTICAL_GAP: u16 = 2;
 const MAX_HORIZONTAL_GAP: u16 = 18;
 const MAX_VERTICAL_GAP: u16 = 16;
+
+const EXPLANATION_BULLETS: [&str; 3] = [
+    "Graph-guided retrieval narrows the search space before the model starts stuffing prompts with raw files.",
+    "Rust-native parsing keeps the graph tied to real items, relationships, visibility, and module structure.",
+    "The same substrate can later support stronger checks, security review, and verification-oriented tooling.",
+];
 
 #[derive(Clone, Copy, Debug)]
 pub struct ExplanationGraphParams {
@@ -109,6 +115,7 @@ pub fn render_explanation_graph_section(
         &layout,
         state.selected_node,
     );
+    #[cfg(feature = "dev-ui")]
     paint_measurement_footer(buffer, inner, artifact, &layout);
 }
 
@@ -116,10 +123,31 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &Expla
     if area.width < 24 || area.height < 8 {
         return;
     }
+    let area = inset_rect(area, 2, 0);
+    if area.width < 20 || area.height < 8 {
+        return;
+    }
 
     let artifact = graph_artifact();
-    let (root_label, anchor_label, leaf_label) = summary_labels(&artifact.presentation_graph);
-    let lines = vec![
+    let selected_label = state
+        .selected_node
+        .and_then(|index| artifact.presentation_graph.nodes.get(index))
+        .map(|node| compact_name(&node.label))
+        .unwrap_or("none");
+    let top = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(5), Constraint::Min(9)])
+        .split(area);
+
+    Paragraph::new(Text::from(vec![
+        Line::from(vec![
+            Span::styled("claim ", Style::default().fg(colors::ACCENT)),
+            Span::styled(
+                "Use Rust-aware graph structure to retrieve the right local code neighborhood instead of overstuffing prompts with raw files.",
+                Style::default().fg(colors::TEXT),
+            ),
+        ]),
+        Line::raw(""),
         Line::from(vec![
             Span::styled("artifact ", Style::default().fg(colors::ACCENT)),
             Span::styled(
@@ -130,16 +158,13 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &Expla
             ),
         ]),
         Line::from(Span::styled(
-            "Same bounded DAG input, but rendered as a cathedral-like silhouette instead of a debug diagram.",
-            Style::default().fg(colors::TEXT),
+            "This bounded artifact is the concrete graph behind the explanation cards below.",
+            Style::default().fg(colors::MUTED),
         )),
         Line::raw(""),
         Line::from(vec![
-            Span::styled("spine ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                format!("{root_label} -> {anchor_label} -> {leaf_label}"),
-                Style::default().fg(colors::TEXT),
-            ),
+            Span::styled("selected ", Style::default().fg(colors::ACCENT)),
+            Span::styled(selected_label, Style::default().fg(colors::MUTED)),
         ]),
         Line::from(vec![
             Span::styled("shape ", Style::default().fg(colors::ACCENT)),
@@ -151,40 +176,24 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &Expla
                     artifact.metrics.measured_depth,
                     artifact.metrics.estimated_width
                 ),
-                Style::default().fg(colors::TEXT),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("contract ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                "fixed frame in, measured footprint out",
-                Style::default().fg(colors::TEXT),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("renderer ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                "broken diagonals, central nave, grouped side branches",
                 Style::default().fg(colors::MUTED),
             ),
         ]),
-        Line::from(vec![
-            Span::styled("params ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                format!(
-                    "comp {:.2}  fill {:.0}%w/{:.0}%h",
-                    state.params.compression,
-                    state.params.width_fill * 100.0,
-                    state.params.height_fill * 100.0
-                ),
-                Style::default().fg(colors::TEXT),
-            ),
-        ]),
-    ];
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(top[0], buffer);
 
+    let mut lines = Vec::new();
+    for bullet in EXPLANATION_BULLETS {
+        lines.push(Line::from(vec![
+            Span::styled("• ", Style::default().fg(colors::ACCENT)),
+            Span::styled(bullet, Style::default().fg(colors::TEXT)),
+        ]));
+        lines.push(Line::raw(""));
+    }
     Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: true })
-        .render(area, buffer);
+        .render(top[1], buffer);
 }
 
 pub fn render_explanation_inspector(
@@ -1183,22 +1192,23 @@ fn paint_annotation_card(
                 .add_modifier(Modifier::BOLD),
         )]),
         Line::from(vec![
-            Span::styled("kind ", Style::default().fg(colors::ACCENT)),
-            Span::styled(node.kind.as_str(), Style::default().fg(colors::TEXT)),
-            Span::raw("  "),
-            Span::styled("role ", Style::default().fg(colors::ACCENT)),
-            Span::styled(node.role.as_str(), Style::default().fg(colors::TEXT)),
+            Span::styled(node_role_label(node), Style::default().fg(colors::ACCENT)),
+            Span::styled(
+                format!("  {}", node.kind.as_str()),
+                Style::default().fg(colors::MUTED),
+            ),
         ]),
-        Line::from(vec![
-            Span::styled("id ", Style::default().fg(colors::ACCENT)),
-            Span::styled(short_id(&node.id), Style::default().fg(colors::MUTED)),
-        ]),
+        Line::from(Span::styled(
+            node_explanation(node),
+            Style::default().fg(colors::TEXT),
+        )),
     ];
     Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: true })
         .render(inner, buffer);
 }
 
+#[cfg(feature = "dev-ui")]
 fn paint_measurement_footer(
     buffer: &mut Buffer,
     area: Rect,
@@ -1250,26 +1260,39 @@ fn paint_measurement_footer(
     );
 }
 
-fn summary_labels(graph: &PresentationGraph) -> (&str, &str, &str) {
-    let root = graph
-        .nodes
-        .iter()
-        .find(|node| node.kind == "Module")
-        .map(|node| compact_name(&node.label))
-        .unwrap_or("root");
-    let anchor = graph
-        .nodes
-        .iter()
-        .find(|node| node.role == "anchor")
-        .map(|node| compact_name(&node.label))
-        .unwrap_or("anchor");
-    let leaf = graph
-        .nodes
-        .iter()
-        .find(|node| node.kind == "Field")
-        .map(|node| compact_name(&node.label))
-        .unwrap_or("leaf");
-    (root, anchor, leaf)
+fn inset_rect(area: Rect, x: u16, y: u16) -> Rect {
+    let horizontal = x.saturating_mul(2);
+    let vertical = y.saturating_mul(2);
+    Rect::new(
+        area.x.saturating_add(x),
+        area.y.saturating_add(y),
+        area.width.saturating_sub(horizontal),
+        area.height.saturating_sub(vertical),
+    )
+}
+
+fn node_role_label(node: &PresentationNode) -> &'static str {
+    if node.role == "anchor" {
+        "anchor item"
+    } else if node.kind == "Module" {
+        "container"
+    } else if node.kind == "Field" {
+        "leaf detail"
+    } else {
+        "neighbor"
+    }
+}
+
+fn node_explanation(node: &PresentationNode) -> &'static str {
+    if node.role == "anchor" {
+        "This is the item retrieval resolves around first, then expands outward through structural neighbors."
+    } else if node.kind == "Module" {
+        "Container nodes keep the graph tied to real code structure instead of free-floating text chunks."
+    } else if node.kind == "Field" {
+        "Leaf items let the model narrow in on the exact detail it needs without stuffing an entire file into context."
+    } else {
+        "Neighbor items widen the local code neighborhood so the model sees related structure, not just one isolated symbol."
+    }
 }
 
 fn compact_name(label: &str) -> &str {
@@ -1287,10 +1310,6 @@ fn compact_label(label: &str, max_chars: usize) -> String {
         truncated.push(ch);
     }
     truncated
-}
-
-fn short_id(label: &str) -> &str {
-    label.get(..8).unwrap_or(label)
 }
 
 fn compare_nodes(graph: &PresentationGraph, left: usize, right: usize) -> Ordering {

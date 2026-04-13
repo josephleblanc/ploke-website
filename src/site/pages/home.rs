@@ -14,8 +14,9 @@ use crate::{
         },
         hero_landing::HeroLanding,
         section::{
-            explanation_graph_area, render_demo_inspector, render_demo_section, render_section,
-            section_index, DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS,
+            cta_property_count, explanation_graph_area, handle_cta_inspector_key,
+            render_cta_inspector, render_demo_inspector, render_demo_section, render_section,
+            section_index, CtaState, DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS,
             DEMO_NOTE_TUNINGS_DEFAULT, HOME_SECTIONS,
         },
     },
@@ -33,6 +34,7 @@ pub struct HomePage {
     demo_note_index: u16,
     demo_note_tunings: [DemoNoteTuning; 3],
     explanation_graph: ExplanationGraphState,
+    cta: CtaState,
 }
 
 impl Default for HomePage {
@@ -61,6 +63,7 @@ impl HomePage {
             demo_note_index: 0,
             demo_note_tunings: DEMO_NOTE_TUNINGS_DEFAULT,
             explanation_graph: ExplanationGraphState::default(),
+            cta: CtaState::default(),
         }
     }
 
@@ -82,6 +85,7 @@ impl HomePage {
             self.eval_playback_index,
             &self.demo_note_tunings,
             &self.explanation_graph,
+            &self.cta,
         );
     }
 
@@ -107,6 +111,7 @@ impl HomePage {
                     self.eval_playback_index,
                     &self.demo_note_tunings,
                     &self.explanation_graph,
+                    &self.cta,
                 );
                 true
             }
@@ -136,6 +141,7 @@ impl HomePage {
                         section,
                         index + 1 < HOME_SECTIONS.len(),
                         &self.explanation_graph,
+                        &self.cta,
                     );
                 }
                 true
@@ -227,6 +233,9 @@ impl HomePage {
                 collect_explanation_graph_regions(graph_rect, &self.explanation_graph, out);
             }
         }
+        if let Some(cta_rect) = visible_section_rect(body, self.scroll, 4, slide_height) {
+            out.push(InteractiveRegion::new(ElementId::SECTION_CTA, cta_rect).focusable());
+        }
     }
 
     pub fn hero(&self) -> &HeroLanding {
@@ -261,6 +270,10 @@ impl HomePage {
 
     pub fn explanation_property_count(&self) -> usize {
         explanation_property_count()
+    }
+
+    pub fn cta_property_count(&self) -> usize {
+        cta_property_count()
     }
 
     pub fn set_explanation_selected_node(&mut self, selected_node: Option<usize>) -> bool {
@@ -299,6 +312,14 @@ impl HomePage {
 
     pub fn handle_explanation_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
         handle_explanation_inspector_key(&mut self.explanation_graph, key, selected_property);
+    }
+
+    pub fn render_cta_inspector(&self, frame: &mut Frame, area: Rect, selected_property: usize) {
+        render_cta_inspector(frame, area, selected_property, &self.cta);
+    }
+
+    pub fn handle_cta_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
+        handle_cta_inspector_key(&mut self.cta, key, selected_property);
     }
 
     pub fn handle_demo_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
@@ -461,6 +482,7 @@ fn render_scrolled_sections(
     eval_playback_index: usize,
     demo_note_tunings: &[DemoNoteTuning],
     explanation_graph: &ExplanationGraphState,
+    cta: &CtaState,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -489,6 +511,7 @@ fn render_scrolled_sections(
                 *section,
                 index + 1 < HOME_SECTIONS.len(),
                 explanation_graph,
+                cta,
             );
         }
     }
@@ -509,6 +532,7 @@ fn render_scrolled_sections_snapshot(
     eval_playback_index: usize,
     demo_note_tunings: &[DemoNoteTuning],
     explanation_graph: &ExplanationGraphState,
+    cta: &CtaState,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -537,6 +561,7 @@ fn render_scrolled_sections_snapshot(
                 *section,
                 index + 1 < HOME_SECTIONS.len(),
                 explanation_graph,
+                cta,
             );
         }
     }

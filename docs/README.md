@@ -14,7 +14,9 @@ Research notes for inspiration crates live in [`docs/research`](/home/brasides/c
 
 Additional working areas:
 
+- [`docs/copy-locations.md`](/home/brasides/code/ploke-dev/docs/copy-locations.md) for a quick index of where production-site copy currently lives in code.
 - [`docs/decisions/`](/home/brasides/code/ploke-dev/docs/decisions) for durable design and architecture decisions.
+- [`docs/site/README.md`](/home/brasides/code/ploke-dev/docs/site/README.md) for active production-site planning docs, section notes, and next-step maps.
 - [`prototypes/`](/home/brasides/code/ploke-dev/prototypes/README.md) for parallel design tracks.
 - [`data/evals/`](/home/brasides/code/ploke-dev/data/evals/README.md) for staged eval artifacts and derived website-facing data.
 

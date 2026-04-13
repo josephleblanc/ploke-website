@@ -770,12 +770,22 @@ fn surface_element(surface: SurfaceId) -> io::Result<web_sys::Element> {
 
 #[cfg(target_arch = "wasm32")]
 fn local_event_x(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
-    local_event_coord(event.offset_x() as f64, event.client_x() as f64, rect.left(), rect.width())
+    local_event_coord(
+        event.offset_x() as f64,
+        event.client_x() as f64,
+        rect.left(),
+        rect.width(),
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
 fn local_event_y(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
-    local_event_coord(event.offset_y() as f64, event.client_y() as f64, rect.top(), rect.height())
+    local_event_coord(
+        event.offset_y() as f64,
+        event.client_y() as f64,
+        rect.top(),
+        rect.height(),
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -961,6 +971,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         "section.explanation" | "explanation-section" | "explanation" => {
             ElementId::SECTION_EXPLANATION
         }
+        "section.cta" | "cta-section" | "cta" => ElementId::SECTION_CTA,
         "nav" | "header.nav" => ElementId::HEADER_NAV,
         "footer" => ElementId::FOOTER,
         "product" | "nav.product" => ElementId::NAV_PRODUCT,
@@ -972,7 +983,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "unknown inspector target: expected header, hero, section.demo, section.explanation, nav, footer, product, demo, evals, github, license, contact",
+                "unknown inspector target: expected header, hero, section.demo, section.explanation, section.cta, nav, footer, product, demo, evals, github, license, contact",
             ));
         }
     };
