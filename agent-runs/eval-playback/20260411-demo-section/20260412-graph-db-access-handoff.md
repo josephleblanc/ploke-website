@@ -1,19 +1,76 @@
 # Handoff: Graph DB Access For Explanation Snapshots
 
-Date: `2026-04-12`
+Date: `2026-04-13`
 
 ## Current Objective
 
-Support `03 / explanation` with a real graph artifact derived from Ploke database data, while keeping the website runtime itself snapshot-driven.
+Continue the `03 / explanation` graph visualizer pass in the production-site section renderer.
 
-The temporary native-only extraction path is now in place in this repo. The immediate next work should focus on:
+This thread has already moved past DB probing and past the first artifact-consumption prototype.
+The active work is now:
 
-- probing real saved backup snapshots, not just tiny fixtures
-- selecting visually useful real seeds
-- traversing bounded neighborhoods with Cozo
-- freezing compact subgraph snapshots for the site
+- keep the explanation section driven by frozen graph artifacts
+- keep artifact loading/parsing simple
+- make the runtime layout path fixed-capacity and no-heap
+- preserve the cathedral-style silhouette while making layout more frame-aware
+- expose compression as a rendering control so the graph can be tuned between tighter and more stretched fits
+
+Treat DB/extractor work as background/supporting context only. The website path should stay focused on
+artifact-driven graph rendering.
+
+## Immediate Next Step
+
+Open the explanation section in the production site and tune the new fixed-buffer renderer in context.
+
+Most likely next actions:
+
+1. view the explanation section inside the multi-panel site, not just pane snapshots
+2. tweak `EXPLANATION_GRAPH_COMPRESSION` in
+   [src/site/components/explanation_graph.rs](/home/brasides/code/ploke-dev/src/site/components/explanation_graph.rs)
+   and judge how much of the pane the silhouette should occupy
+3. try at least one additional saved artifact input after the current `GenericStruct` baseline
+4. decide whether the renderer needs a second user-facing control besides compression
+   - likely `symmetry` or `branch spread`
+5. only after that, improve label policy or artifact ranking if the visuals still need different source shapes
+
+The active design intent is:
+
+- semantic layout first
+- cathedral styling second
+- central nave/spine
+- broken diagonal routing
+- low label noise inside the silhouette
+- fixed-frame, measured-footprint output
 
 ## Current State
+
+Latest committed checkpoints on this thread:
+
+- `343e718` `Add first explanation graph renderer`
+- `852fecc` `Refine explanation graph layout`
+
+Current production-site explanation state:
+
+- `src/site/components/section.rs` now renders a real explanation section instead of the old placeholder
+- `src/site/components/explanation_graph.rs` loads a frozen artifact and renders a cathedral-style silhouette
+- the latest pass uses `arrayvec` and a fixed-capacity iterative layout path
+- runtime layout now avoids heap-backed `Vec` growth
+- current layout capacity is intentionally bounded to `32` nodes
+- current compression control:
+  - `EXPLANATION_GRAPH_COMPRESSION: f32 = 0.42`
+
+Latest saved review snapshots:
+
+- [cathedral-pane.reference.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cathedral-pane.reference.140x60.txt)
+- [explanation-pane.graph-first-pass.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.graph-first-pass.140x60.txt)
+- [explanation-pane.cathedral-pass.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.cathedral-pass.140x60.txt)
+- [explanation-pane.fixed-buffer-compression.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.fixed-buffer-compression.140x60.txt)
+
+Files currently most relevant:
+
+- [src/site/components/explanation_graph.rs](/home/brasides/code/ploke-dev/src/site/components/explanation_graph.rs)
+- [src/site/components/section.rs](/home/brasides/code/ploke-dev/src/site/components/section.rs)
+- [data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json)
 
 Temporary extraction workflow added in `ploke-dev`:
 
@@ -39,9 +96,10 @@ Current extractor status:
 
 - opens and probes selected backup DBs successfully
 - writes temporary probe JSON under `data/graphs/probes/`
-- writes first artifact attempts under `data/graphs/artifacts/`
-- helper-based seed resolution works
-- bounded extraction is still exploratory and not yet site-ready
+- writes ranked candidate artifact JSON under `data/graphs/artifacts/`
+- writes a local registry index at `data/graphs/artifacts/registry.json`
+- now treats the graph as a search space instead of requiring one user-chosen seed up front
+- candidate search and scoring are working, but ranking and labels are still early
 
 Current query-tool status:
 
@@ -96,9 +154,9 @@ Relevant docs:
 Most realistic implementation path remains hybrid:
 
 1. Use `cozo-query` to learn graph shape on real saved backups.
-2. Resolve useful seeds with the existing `ploke_db::helpers` layer where possible.
+2. Search the graph for bounded candidate neighborhoods that fit a render contract.
 3. Traverse bounded neighborhoods with Cozo recursive rules.
-4. Post-process in Rust into a compact website snapshot schema.
+4. Post-process in Rust into compact persisted graph artifact payloads plus registry metadata.
 
 This is still preferred over a pure Rust traversal because recursive, depth-bounded graph expansion is a better fit for CozoScript than the current Rust helper surface.
 
@@ -169,14 +227,16 @@ Warning:
 ## Known Gaps / Blockers
 
 - No single generic “node id -> full typed node record” API across all node kinds
-- `paths_from_id` gives path context, not a full typed neighborhood
-- traversal helpers today are optimized more for embeddings and exact lookup than arbitrary neighborhood extraction
-- likely needs one new Cozo recursive helper that returns:
+- current artifact labels for non-anchor nodes often fall back to short ids instead of readable names
+- scoring is intentionally shallow, so multiple candidates currently tie at the same score
+- presentation graphs are still close to extraction graphs and do not yet include grouping/collapse logic
+- likely needs one richer Cozo recursive helper that returns:
   - bounded nodes
   - bounded edges
   - relation kinds
   - depth
   - optional child/fanout cap metadata
+  - enough identity info to resolve readable node labels without ad hoc follow-up logic
 
 ## Best First Targets
 
@@ -214,20 +274,31 @@ Additional useful non-tiny targets:
   - may give a more workspace-shaped but still manageable graph than `fixture_nodes`
 
 ## Immediate Next Step
-
-Resume with real saved backup snapshot exploration, not `merged_graph.json`:
-
-1. open `ploke_db_primary_2026-03-22.sqlite` with:
-   `cozoq --db-path /home/brasides/code/ploke/tests/backup_dbs/ploke_db_primary_2026-03-22.sqlite ...`
-2. run the saved probe queries from `docs/research/cozo-graph-probes/`
-3. compare node-family counts, edge-kind counts, and candidate seeds against the fixture outputs
-4. choose one real seed that yields a compact but non-trivial local neighborhood
-5. adapt the bounded recursive neighborhood query to that real seed
-6. only after the real neighborhood looks good, wire that shape back into `extract_graph_snapshots`
-
-This should still be treated as a data-shaping pass, not a website rendering pass.
+This older section is superseded by the `2026-04-13` update above. The current thread is already
+in the graph presentation / artifact-consumption pass and is now iterating on the renderer itself.
 
 ## Resume Progress Update
+
+Completed on `2026-04-13` after the earlier handoff:
+
+- built the first production-site explanation graph renderer on top of the saved artifact input
+- confirmed the first pass was directionally right but visually too much like a debug diagram
+- compared it directly against the `hero_code_graph_cathedral_v1` cathedral pane reference
+- rebuilt the renderer around the cathedral visual language:
+  - central spine / nave
+  - broken diagonal edges
+  - grouped side branches
+  - low label noise inside the silhouette
+- then refactored the runtime layout path to fixed-capacity buffers with `arrayvec`
+- added an explicit compression control so silhouette density can be tuned
+
+Current known renderer caveats:
+
+- the fixed-capacity layout path currently caps at `32` nodes
+- malformed or disconnected artifact shapes return `unable to fit graph`
+- the new layout is much closer to the cathedral reference, but still needs live in-page tuning for
+  occupancy and proportion
+- additional artifact shapes still need to be exercised; current tuning is centered on `GenericStruct`
 
 Completed on `2026-04-12` after handoff:
 
@@ -260,16 +331,72 @@ Why this seed currently wins:
     - `primary_nodes`
     - `embeddable_nodes_now`
 
+Presentation-track update completed on `2026-04-12`:
+
+- [extract_graph_snapshots.rs](/home/brasides/code/ploke-dev/src/bin/extract_graph_snapshots.rs)
+  now contains:
+  - a file-level tool description
+  - a render-contract oriented search scaffold
+  - graph-wide candidate enumeration over sampled `struct` and `method` anchors
+  - bounded Cozo neighborhood search per candidate
+  - first-pass metrics:
+    - node count
+    - edge count
+    - measured depth
+    - estimated width
+    - max branching
+    - density ratio
+  - a file-based artifact registry writer
+
+- verified commands:
+  - `cargo check --features graph-extract --bin extract_graph_snapshots`
+  - `cargo run --features graph-extract --bin extract_graph_snapshots -- fixture-nodes`
+
+Current fixture artifact outputs that are usable as prototype graph inputs:
+
+- registry:
+  [registry.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/registry.json)
+- top candidate artifacts:
+  - [fixture_nodes_canonical-candidate-unitstruct.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-unitstruct.json)
+  - [fixture_nodes_canonical-candidate-private-method.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-private-method.json)
+  - [fixture_nodes_canonical-candidate-genericstruct.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json)
+  - [fixture_nodes_canonical-candidate-new.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-new.json)
+  - [fixture_nodes_canonical-candidate-cfgonlystruct.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-cfgonlystruct.json)
+  - [fixture_nodes_canonical-candidate-public-method.json](/home/brasides/code/ploke-dev/data/graphs/artifacts/fixture_nodes_canonical-candidate-public-method.json)
+
+Best current candidate by the simple scorer:
+
+- `UnitStruct`
+  - nodes: `8`
+  - edges: `7`
+  - estimated width: `6`
+  - measured depth: `2`
+  - score: `100.0`
+
+Important caveat for the restart:
+
+- these outputs are good enough for graph visualizer prototyping
+- they are not yet polished website payloads
+- non-anchor labels still fall back to abbreviated ids in many cases
+- current scoring over-rewards anything that fits the numeric frame, even if the resulting graph is visually flat
+
 Immediate next thread from here:
 
-1. enrich the real-seed neighborhood with readable node labels in Rust snapshot output
-2. decide whether to keep impl blocks as explicit intermediate nodes or collapse them during serialization
-3. wire this seed-specific shape into `extract_graph_snapshots` as the first real website artifact candidate
+1. load one or two of the artifact JSON files directly into the graph presentation prototype
+2. assess whether `presentation_graph.nodes` and `presentation_graph.edges` are enough for layout experiments
+3. decide what extra presentation fields are needed:
+   - readable labels
+   - grouping
+   - explicit columns/layers
+   - collapsed impl/module structures
+4. only after presentation needs are clearer, return to the extractor to refine ranking and payload shape
 
 ## Known Working Commands For Restart
 
 ```sh
 cargo build --features graph-extract --bin cozo-query
+cargo check --features graph-extract --bin extract_graph_snapshots
+cargo run --features graph-extract --bin extract_graph_snapshots -- fixture-nodes
 target/debug/cozo-query --list-targets
 target/debug/cozo-query --db-path /home/brasides/code/ploke/tests/backup_dbs/ploke_db_primary_2026-03-22.sqlite --file docs/research/cozo-graph-probes/00-relations.cozo
 target/debug/cozo-query --db-path /home/brasides/code/ploke/tests/backup_dbs/ploke_db_primary_2026-03-22.sqlite --file docs/research/cozo-graph-probes/02-edge-kind-counts.cozo
@@ -282,6 +409,7 @@ target/debug/cozo-query fixture_nodes_local_embeddings --query "::relations"
 
 - [src/bin/query_graph_db.rs](/home/brasides/code/ploke-dev/src/bin/query_graph_db.rs)
 - [src/bin/extract_graph_snapshots.rs](/home/brasides/code/ploke-dev/src/bin/extract_graph_snapshots.rs)
+- [docs/research/subgraph-selection-contract.md](/home/brasides/code/ploke-dev/docs/research/subgraph-selection-contract.md)
 - [docs/research/cozo-graph-probes/README.md](/home/brasides/code/ploke-dev/docs/research/cozo-graph-probes/README.md)
 - `docs/research/cozo-graph-probes/*.cozo`
 - `data/graphs/probes/`
