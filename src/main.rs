@@ -111,6 +111,8 @@ fn webgl_options(grid_id: Option<&str>) -> WebGl2BackendOptions {
     }
 }
 
+fn initialize_router_viewport_once(_router: &InputRouter, _viewport: Rect) {}
+
 #[cfg(target_arch = "wasm32")]
 fn current_browser_perf() -> bool {
     let Some(window) = web_sys::window() else {
@@ -841,6 +843,7 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 .transpose()?
                 .unwrap_or(0);
             let explanation_selected_node = parse_optional_explanation_selected_node(args.get(6))?;
+            let cta_snapshot = parse_optional_cta_snapshot(args.get(6), args.get(7), args.get(8))?;
             snapshot_runtime_inspector(
                 runtime,
                 width,
@@ -848,6 +851,7 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 target,
                 property,
                 explanation_selected_node,
+                cta_snapshot,
             )?
         }
         Some("pane") => {
@@ -857,6 +861,7 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 .get(4)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing pane id"))?;
             let explanation_selected_node = parse_optional_explanation_selected_node(args.get(5))?;
+            let cta_snapshot = parse_optional_cta_snapshot(args.get(5), args.get(6), args.get(7))?;
             snapshot_runtime_pane(
                 runtime,
                 width,
@@ -864,6 +869,7 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 pane,
                 Duration::ZERO,
                 explanation_selected_node,
+                cta_snapshot,
             )?
         }
         Some("surface") => {
@@ -930,6 +936,7 @@ fn snapshot_runtime_inspector(
     target: &str,
     property: usize,
     explanation_selected_node: Option<usize>,
+    cta_snapshot: Option<CtaSnapshotState>,
 ) -> io::Result<String> {
     let target = parse_inspector_target(target)?;
     let viewport = Rect::new(0, 0, width, height);
@@ -942,6 +949,24 @@ fn snapshot_runtime_inspector(
                     io::ErrorKind::InvalidInput,
                     "invalid explanation snapshot state",
                 ));
+            }
+            if target == ElementId::SECTION_CTA {
+                let cta_snapshot = cta_snapshot.unwrap_or(CtaSnapshotState {
+                    layout_variant: None,
+                    copy_variant: None,
+                    footer_variant: None,
+                });
+                if !site.configure_cta_snapshot(
+                    viewport,
+                    cta_snapshot.layout_variant,
+                    cta_snapshot.copy_variant,
+                    cta_snapshot.footer_variant,
+                ) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid CTA snapshot state",
+                    ));
+                }
             }
             if !site.show_inspector_for_snapshot_in_viewport(target, property, viewport) {
                 return Err(io::Error::new(
@@ -997,6 +1022,7 @@ fn snapshot_runtime_pane(
     pane_id: &str,
     elapsed: Duration,
     explanation_selected_node: Option<usize>,
+    cta_snapshot: Option<CtaSnapshotState>,
 ) -> io::Result<String> {
     let full_viewport = Rect::new(0, 0, width, height);
     if pane_id == "explanation" {
@@ -1018,6 +1044,35 @@ fn snapshot_runtime_pane(
             Runtime::Prototype(_) => {}
         }
     }
+    if pane_id == "cta" {
+        match runtime {
+            Runtime::Site(site) => {
+                let cta_snapshot = cta_snapshot.unwrap_or(CtaSnapshotState {
+                    layout_variant: None,
+                    copy_variant: None,
+                    footer_variant: None,
+                });
+                if !site.configure_cta_snapshot(
+                    full_viewport,
+                    cta_snapshot.layout_variant,
+                    cta_snapshot.copy_variant,
+                    cta_snapshot.footer_variant,
+                ) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid CTA snapshot state",
+                    ));
+                }
+            }
+            Runtime::Prototype(_) if cta_snapshot.is_some() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "CTA snapshot state is only implemented for the production site runtime",
+                ));
+            }
+            Runtime::Prototype(_) => {}
+        }
+    }
     let rect = runtime.pane_rect(full_viewport, pane_id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -1031,6 +1086,40 @@ fn snapshot_runtime_pane(
     })?;
     render_result?;
     Ok(output)
+}
+
+#[derive(Clone, Copy)]
+struct CtaSnapshotState {
+    layout_variant: Option<u16>,
+    copy_variant: Option<u16>,
+    footer_variant: Option<u16>,
+}
+
+fn parse_optional_cta_snapshot(
+    layout: Option<&String>,
+    copy: Option<&String>,
+    footer: Option<&String>,
+) -> io::Result<Option<CtaSnapshotState>> {
+    let Some(layout_variant) = parse_optional_u16(layout)? else {
+        return Ok(None);
+    };
+    Ok(Some(CtaSnapshotState {
+        layout_variant: Some(layout_variant),
+        copy_variant: parse_optional_u16(copy)?,
+        footer_variant: parse_optional_u16(footer)?,
+    }))
+}
+
+fn parse_optional_u16(value: Option<&String>) -> io::Result<Option<u16>> {
+    match value {
+        Some(value) => value.parse::<u16>().map(Some).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid numeric snapshot value",
+            )
+        }),
+        None => Ok(None),
+    }
 }
 
 fn snapshot_runtime_animation(
@@ -1052,7 +1141,7 @@ fn snapshot_runtime_animation(
             elapsed.as_millis()
         ));
         output.push_str(&snapshot_runtime_pane(
-            runtime, width, height, pane_id, *elapsed, None,
+            runtime, width, height, pane_id, *elapsed, None, None,
         )?);
     }
     Ok(output)
@@ -1309,9 +1398,16 @@ mod tests {
     #[test]
     fn explanation_pane_snapshot_supports_selected_node_state() {
         let mut runtime = Runtime::Site(site::SiteApp::new());
-        let default =
-            snapshot_runtime_pane(&mut runtime, 140, 60, "explanation", Duration::ZERO, None)
-                .unwrap();
+        let default = snapshot_runtime_pane(
+            &mut runtime,
+            140,
+            60,
+            "explanation",
+            Duration::ZERO,
+            None,
+            None,
+        )
+        .unwrap();
         let selected = snapshot_runtime_pane(
             &mut runtime,
             140,
@@ -1319,6 +1415,7 @@ mod tests {
             "explanation",
             Duration::ZERO,
             Some(4),
+            None,
         )
         .unwrap();
 
@@ -1357,5 +1454,27 @@ mod tests {
 
         assert_eq!(lifecycle.persistent_listener_registrations, 1);
         assert_eq!(lifecycle.surface_starts, 3);
+    }
+
+    #[test]
+    fn initialize_router_viewport_once_sets_empty_router() {
+        let router = InputRouter::new();
+        let viewport = Rect::new(0, 0, 140, 54);
+
+        initialize_router_viewport_once(&router, viewport);
+
+        assert_eq!(router.viewport(), viewport);
+    }
+
+    #[test]
+    fn initialize_router_viewport_once_preserves_existing_router_viewport() {
+        let router = InputRouter::new();
+        let initial = Rect::new(0, 0, 140, 54);
+        let replacement = Rect::new(0, 0, 120, 40);
+        router.set_viewport(initial);
+
+        initialize_router_viewport_once(&router, replacement);
+
+        assert_eq!(router.viewport(), initial);
     }
 }
