@@ -12,6 +12,7 @@ use crate::{
             bind_graph, paint_routed, route_graph, Anchor, AnchorSide, AnnotationGraph,
             AnnotationItem, AnnotationLink, ConnectorStyle, RouteHint,
         },
+        explanation_graph::{render_explanation_graph_section, render_explanation_summary},
         eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
     },
     site::inspector::{self, InspectorHeader, InspectorPropertyRow},
@@ -221,6 +222,11 @@ pub fn render_section(buffer: &mut Buffer, area: Rect, section: HomeSection, has
         return;
     }
 
+    if section.id == "explanation" {
+        render_explanation_section(buffer, area, section, has_next);
+        return;
+    }
+
     let top_margin = area.height.saturating_sub(12) / 2;
     let content = Rect::new(
         area.x.saturating_add(6),
@@ -259,6 +265,88 @@ pub fn render_section(buffer: &mut Buffer, area: Rect, section: HomeSection, has
     ]))
     .wrap(Wrap { trim: true })
     .render(content, buffer);
+
+    if has_next {
+        let y = area.y.saturating_add(area.height.saturating_sub(2));
+        let line = ".".repeat(area.width as usize);
+        Paragraph::new(Line::from(Span::styled(
+            line,
+            Style::default().fg(colors::BORDER),
+        )))
+        .render(Rect::new(area.x, y, area.width, 1), buffer);
+    }
+}
+
+fn render_explanation_section(
+    buffer: &mut Buffer,
+    area: Rect,
+    section: HomeSection,
+    has_next: bool,
+) {
+    let content_inset_x = if area.width < 96 { 2 } else { 4 };
+    let content_inset_y = 2;
+    let content = Rect::new(
+        area.x.saturating_add(content_inset_x),
+        area.y.saturating_add(content_inset_y),
+        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
+        area.height
+            .saturating_sub(content_inset_y.saturating_add(3)),
+    );
+
+    let stacked = content.width < 110;
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if stacked { 9 } else { 7 }),
+            Constraint::Min(14),
+        ])
+        .split(content);
+
+    Paragraph::new(Text::from(vec![
+        Line::from(vec![Span::styled(
+            section.eyebrow,
+            Style::default()
+                .fg(colors::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::raw(""),
+        Line::from(vec![Span::styled(
+            section.title,
+            Style::default()
+                .fg(colors::TEXT)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![Span::styled(
+            section.role,
+            Style::default().fg(colors::MUTED),
+        )]),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled("goal ", Style::default().fg(colors::ACCENT)),
+            Span::styled(
+                "Take one frozen extractor artifact, fit it into a declared frame, and make the resulting footprint measurable enough for website composition.",
+                Style::default().fg(colors::TEXT),
+            ),
+        ]),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(vertical[0], buffer);
+
+    if stacked {
+        let lower = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(8), Constraint::Min(10)])
+            .split(vertical[1]);
+        render_explanation_summary(buffer, lower[0]);
+        render_explanation_graph_section(buffer, lower[1]);
+    } else {
+        let lower = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
+            .split(vertical[1]);
+        render_explanation_summary(buffer, lower[0]);
+        render_explanation_graph_section(buffer, lower[1]);
+    }
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));

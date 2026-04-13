@@ -1,5 +1,6 @@
 pub mod annotation;
 pub mod eval_playback;
+pub mod explanation_graph;
 pub mod footer;
 pub mod header_nav;
 pub mod hero_banners;
