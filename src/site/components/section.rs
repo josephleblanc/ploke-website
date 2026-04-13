@@ -12,7 +12,10 @@ use crate::{
             bind_graph, paint_routed, route_graph, Anchor, AnchorSide, AnnotationGraph,
             AnnotationItem, AnnotationLink, ConnectorStyle, RouteHint,
         },
-        explanation_graph::{render_explanation_graph_section, render_explanation_summary},
+        explanation_graph::{
+            render_explanation_graph_section, render_explanation_summary,
+            EXPLANATION_GRAPH_COMPRESSION,
+        },
         eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
     },
     site::inspector::{self, InspectorHeader, InspectorPropertyRow},
@@ -338,14 +341,14 @@ fn render_explanation_section(
             .constraints([Constraint::Length(8), Constraint::Min(10)])
             .split(vertical[1]);
         render_explanation_summary(buffer, lower[0]);
-        render_explanation_graph_section(buffer, lower[1]);
+        render_explanation_graph_section(buffer, lower[1], EXPLANATION_GRAPH_COMPRESSION);
     } else {
         let lower = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
             .split(vertical[1]);
         render_explanation_summary(buffer, lower[0]);
-        render_explanation_graph_section(buffer, lower[1]);
+        render_explanation_graph_section(buffer, lower[1], EXPLANATION_GRAPH_COMPRESSION);
     }
 
     if has_next {

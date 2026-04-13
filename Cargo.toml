@@ -16,6 +16,7 @@ default = []
 graph-extract = ["dep:cozo", "dep:ploke-db", "dep:ploke-test-utils"]
 
 [dependencies]
+arrayvec = "0.7.6"
 ratatui = { version = "0.30.0", default-features = false, features = ["all-widgets", "layout-cache"] }
 color-eyre = "0.6.5"
 futures = "0.3"

@@ -1,5 +1,6 @@
-use std::{cmp::Ordering, collections::HashMap, sync::OnceLock};
+use std::{cmp::Ordering, sync::OnceLock};
 
+use arrayvec::ArrayVec;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -11,10 +12,16 @@ use serde::Deserialize;
 
 use crate::ui::chrome::colors;
 
+pub const EXPLANATION_GRAPH_COMPRESSION: f32 = 0.42;
+
 const GENERIC_STRUCT_ARTIFACT_JSON: &str =
     include_str!("../../../data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json");
+const MAX_GRAPH_NODES: usize = 32;
+const MAX_ROUTE_POINTS: usize = 256;
+const DEFAULT_HORIZONTAL_GAP: u16 = 1;
+const DEFAULT_VERTICAL_GAP: u16 = 2;
 
-pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect) {
+pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect, compression: f32) {
     if area.width < 36 || area.height < 12 {
         Paragraph::new("graph pane too small")
             .style(Style::default().fg(colors::MUTED))
@@ -30,7 +37,7 @@ pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect) {
     let inner = graph_block.inner(area);
     graph_block.render(area, buffer);
 
-    let Some(layout) = build_cathedral_layout(&artifact.presentation_graph, inner) else {
+    let Some(layout) = build_cathedral_layout(&artifact.presentation_graph, inner, compression) else {
         Paragraph::new("unable to fit graph")
             .style(Style::default().fg(colors::MUTED))
             .render(inner, buffer);
@@ -38,7 +45,7 @@ pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect) {
     };
 
     paint_background(buffer, inner);
-    paint_edges(buffer, &layout);
+    paint_edges(buffer, &artifact.presentation_graph, &layout, inner);
     paint_nodes(buffer, &artifact.presentation_graph, &layout);
     paint_measurement_footer(buffer, inner, artifact, &layout);
 }
@@ -153,15 +160,12 @@ struct PositionedNode {
 }
 
 struct GraphLayout {
-    positions: Vec<PositionedNode>,
-    edges: Vec<RoutedEdge>,
+    positions: [PositionedNode; MAX_GRAPH_NODES],
+    spine: ArrayVec<usize, MAX_GRAPH_NODES>,
+    on_spine: [bool; MAX_GRAPH_NODES],
     used_width: u16,
     used_height: u16,
-}
-
-struct RoutedEdge {
-    points: Vec<(u16, u16)>,
-    bright: bool,
+    compression: f32,
 }
 
 fn graph_artifact() -> &'static GraphArtifact {
@@ -171,268 +175,476 @@ fn graph_artifact() -> &'static GraphArtifact {
     })
 }
 
-fn build_cathedral_layout(graph: &PresentationGraph, area: Rect) -> Option<GraphLayout> {
-    if graph.nodes.is_empty() || area.width < 20 || area.height < 10 {
+fn build_cathedral_layout(
+    graph: &PresentationGraph,
+    area: Rect,
+    compression: f32,
+) -> Option<GraphLayout> {
+    if graph.nodes.is_empty() || graph.nodes.len() > MAX_GRAPH_NODES || area.width < 20 || area.height < 10 {
         return None;
     }
 
-    let index_by_id = graph
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(index, node)| (node.id.as_str(), index))
-        .collect::<HashMap<_, _>>();
-    let mut children = vec![Vec::<usize>::new(); graph.nodes.len()];
-    let mut indegree = vec![0usize; graph.nodes.len()];
+    let compression = compression.clamp(0.0, 1.0);
+    let node_count = graph.nodes.len();
+    let mut children: [ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES] =
+        std::array::from_fn(|_| ArrayVec::new());
+    let mut indegree = [0u16; MAX_GRAPH_NODES];
+    let mut parent = [None; MAX_GRAPH_NODES];
+
     for edge in &graph.edges {
-        let Some(&source) = index_by_id.get(edge.source.as_str()) else {
+        let Some(source) = index_of(graph, edge.source.as_str()) else {
             continue;
         };
-        let Some(&target) = index_by_id.get(edge.target.as_str()) else {
+        let Some(target) = index_of(graph, edge.target.as_str()) else {
             continue;
         };
-        children[source].push(target);
-        indegree[target] = indegree[target].saturating_add(1);
+        if source == target {
+            continue;
+        }
+        if !children[source].contains(&target) {
+            children[source].push(target);
+            indegree[target] = indegree[target].saturating_add(1);
+            if parent[target].is_none() {
+                parent[target] = Some(source);
+            }
+        }
     }
 
-    for branch in &mut children {
-        branch.sort_by(|&left, &right| compare_nodes(graph, left, right));
+    for branch in &mut children[..node_count] {
+        branch.as_mut_slice().sort_by(|&left, &right| compare_nodes(graph, left, right));
     }
 
     let root = indegree
         .iter()
+        .take(node_count)
         .enumerate()
         .filter(|(_, degree)| **degree == 0)
-        .max_by_key(|(index, _)| children[*index].len())
+        .max_by(|(left, _), (right, _)| {
+            children[*left]
+                .len()
+                .cmp(&children[*right].len())
+                .then_with(|| compare_nodes(graph, *left, *right))
+        })
         .map(|(index, _)| index)
         .unwrap_or(0);
+
     let anchor = graph
         .nodes
         .iter()
         .position(|node| node.role == "anchor")
         .unwrap_or(root);
-    let spine = build_spine(root, anchor, &children);
 
-    let mut positions = vec![PositionedNode { x: 0, y: 0 }; graph.nodes.len()];
-    let center_x = area.x.saturating_add(area.width / 2);
-    let top_y = area.y.saturating_add(2);
-    let vertical_gap = (area.height / (spine.len() as u16 + 3)).clamp(3, 6);
-    for (depth, &node) in spine.iter().enumerate() {
-        positions[node] = PositionedNode {
-            x: center_x,
-            y: top_y.saturating_add(depth as u16 * vertical_gap),
-        };
+    let mut depth = [u16::MAX; MAX_GRAPH_NODES];
+    let mut preorder = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    let mut stack = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    depth[root] = 0;
+    stack.push(root);
+    while let Some(node) = stack.pop() {
+        preorder.push(node);
+        let next_depth = depth[node].saturating_add(1);
+        for &child in children[node].iter().rev() {
+            if depth[child] == u16::MAX {
+                depth[child] = next_depth;
+                parent[child] = Some(node);
+                stack.push(child);
+            }
+        }
     }
 
-    for (depth, &node) in spine.iter().enumerate() {
-        let side_children = children[node]
-            .iter()
-            .copied()
-            .filter(|child| !spine.contains(child))
-            .collect::<Vec<_>>();
-        if side_children.is_empty() {
+    if preorder.len() != node_count {
+        return None;
+    }
+
+    let mut max_depth = 0u16;
+    let mut layer_counts = [0u16; MAX_GRAPH_NODES];
+    let mut branch_slots = 0u16;
+    for &node in &preorder {
+        let level = depth[node] as usize;
+        if level < layer_counts.len() {
+            layer_counts[level] = layer_counts[level].saturating_add(1);
+        }
+        max_depth = max_depth.max(depth[node]);
+        branch_slots = branch_slots.saturating_add(children[node].len().saturating_sub(1) as u16);
+    }
+
+    let widest_layer = layer_counts
+        .iter()
+        .take((max_depth as usize).saturating_add(1))
+        .copied()
+        .max()
+        .unwrap_or(1)
+        .max(1);
+
+    let available_width = area.width.saturating_sub(4).max(1);
+    let available_height = area.height.saturating_sub(4).max(1);
+    let branch_gap_fit = if branch_slots == 0 {
+        DEFAULT_HORIZONTAL_GAP
+    } else {
+        available_width
+            .saturating_sub(node_count as u16)
+            .max(1)
+            / branch_slots.max(1)
+    };
+    let widest_layer_gap_fit = if widest_layer <= 1 {
+        DEFAULT_HORIZONTAL_GAP
+    } else {
+        available_width
+            .saturating_sub(node_count as u16)
+            .max(1)
+            / widest_layer.saturating_sub(1)
+    };
+    let max_horizontal_gap = branch_gap_fit
+        .min(widest_layer_gap_fit)
+        .clamp(DEFAULT_HORIZONTAL_GAP, 8);
+    let max_vertical_gap = if max_depth == 0 {
+        DEFAULT_VERTICAL_GAP
+    } else {
+        available_height
+            .saturating_sub((max_depth as u16).saturating_add(1))
+            .max(1)
+            / max_depth.max(1)
+    }
+    .clamp(DEFAULT_VERTICAL_GAP, 12);
+
+    let horizontal_gap = blend_gap(DEFAULT_HORIZONTAL_GAP, max_horizontal_gap, compression);
+    let vertical_gap = blend_gap(DEFAULT_VERTICAL_GAP, max_vertical_gap, compression);
+    let node_widths = compute_subtree_widths(&children, &preorder, horizontal_gap);
+    let spine = build_spine(root, anchor, &children, &node_widths, graph);
+    let mut on_spine = [false; MAX_GRAPH_NODES];
+    for &node in &spine {
+        on_spine[node] = true;
+    }
+
+    let mut positions = [PositionedNode { x: 0, y: 0 }; MAX_GRAPH_NODES];
+    let root_width = node_widths[root];
+    let horizontal_slack = available_width.saturating_sub(root_width);
+    let root_left = area
+        .x
+        .saturating_add(2)
+        .saturating_add(horizontal_slack / 2);
+    let top_y = area.y.saturating_add(2);
+    let mut tasks = ArrayVec::<LayoutTask, MAX_GRAPH_NODES>::new();
+    tasks.push(LayoutTask {
+        node: root,
+        left: root_left,
+        sibling_rank: 0,
+    });
+
+    while let Some(task) = tasks.pop() {
+        let node = task.node;
+        let width = node_widths[node];
+        let depth_y = top_y.saturating_add(depth[node].saturating_mul(vertical_gap));
+        let drift = if on_spine[node] {
+            0
+        } else {
+            match task.sibling_rank % 3 {
+                0 => -1,
+                1 => 0,
+                _ => 1,
+            }
+        };
+
+        positions[node] = PositionedNode {
+            x: task.left.saturating_add(width / 2).clamp(
+                area.x.saturating_add(1),
+                area.x.saturating_add(area.width.saturating_sub(2)),
+            ),
+            y: clamp_i16(
+                i16::try_from(depth_y).unwrap_or(i16::MAX) + drift,
+                area.y.saturating_add(1) as i16,
+                area.y.saturating_add(area.height.saturating_sub(2)) as i16,
+            ) as u16,
+        };
+
+        let ordered_children = ordered_children(node, &children, &spine, &node_widths, graph);
+        if ordered_children.is_empty() {
             continue;
         }
 
-        let spread = match depth {
-            0 => 10,
-            1 => 16,
-            _ => 12,
-        };
-        let branch_y = positions[node]
-            .y
-            .saturating_add(if depth == 0 { 4 } else { 1 });
-        let pattern = symmetric_offsets(side_children.len(), spread);
-        for (index, child) in side_children.into_iter().enumerate() {
-            let offset = pattern[index];
-            positions[child] = PositionedNode {
-                x: (center_x as i16 + offset)
-                    .clamp(area.x.saturating_add(2) as i16, area.x.saturating_add(area.width.saturating_sub(3)) as i16)
-                    as u16,
-                y: (branch_y as i16 + ((index as i16 % 3) - 1))
-                    .clamp(area.y.saturating_add(2) as i16, area.y.saturating_add(area.height.saturating_sub(3)) as i16)
-                    as u16,
-            };
-            assign_subtree_fanout(
-                child,
-                positions[child],
-                offset,
-                1,
-                &children,
-                &spine,
-                area,
-                &mut positions,
-            );
+        let mut cursor = task.left;
+        for (index, child) in ordered_children.into_iter().enumerate() {
+            tasks.push(LayoutTask {
+                node: child,
+                left: cursor,
+                sibling_rank: index as u16,
+            });
+            cursor = cursor
+                .saturating_add(node_widths[child])
+                .saturating_add(horizontal_gap);
         }
     }
 
-    let mut min_x = u16::MAX;
+    let mut min_x = area.x.saturating_add(area.width);
     let mut max_x = area.x;
-    let mut min_y = u16::MAX;
+    let mut min_y = area.y.saturating_add(area.height);
     let mut max_y = area.y;
-    for position in &positions {
+    for position in positions.iter().take(node_count) {
         min_x = min_x.min(position.x);
         max_x = max_x.max(position.x);
         min_y = min_y.min(position.y);
         max_y = max_y.max(position.y);
     }
 
-    let mut edges = Vec::new();
     for edge in &graph.edges {
-        let Some(&source) = index_by_id.get(edge.source.as_str()) else {
+        let Some(source) = index_of(graph, edge.source.as_str()) else {
             continue;
         };
-        let Some(&target) = index_by_id.get(edge.target.as_str()) else {
+        let Some(target) = index_of(graph, edge.target.as_str()) else {
             continue;
         };
-        let points = raster_line(positions[source], positions[target]);
-        for &(x, y) in &points {
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_y = min_y.min(y);
-            max_y = max_y.max(y);
+        let bright = on_spine[source]
+            && on_spine[target]
+            && spine.windows(2).any(|window| window == [source, target]);
+        for point in route_edge_points(positions[source], positions[target], bright, compression, area) {
+            min_x = min_x.min(point.0);
+            max_x = max_x.max(point.0);
+            min_y = min_y.min(point.1);
+            max_y = max_y.max(point.1);
         }
-        let bright = source == anchor || target == anchor || spine.windows(2).any(|w| w == [source, target]);
-        edges.push(RoutedEdge { points, bright });
     }
 
     Some(GraphLayout {
         positions,
-        edges,
+        spine,
+        on_spine,
         used_width: max_x.saturating_sub(min_x).saturating_add(1),
         used_height: max_y.saturating_sub(min_y).saturating_add(1),
+        compression,
     })
 }
 
-fn build_spine(root: usize, anchor: usize, children: &[Vec<usize>]) -> Vec<usize> {
-    let mut path = vec![root];
-    if root == anchor {
-        append_best_descent(anchor, children, &mut path);
-        return path;
-    }
-    if find_path(root, anchor, children, &mut path) {
-        append_best_descent(anchor, children, &mut path);
-    }
-    path
-}
-
-fn find_path(node: usize, target: usize, children: &[Vec<usize>], path: &mut Vec<usize>) -> bool {
-    if node == target {
-        return true;
-    }
-    for &child in &children[node] {
-        path.push(child);
-        if find_path(child, target, children, path) {
-            return true;
+fn compute_subtree_widths(
+    children: &[ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES],
+    preorder: &ArrayVec<usize, MAX_GRAPH_NODES>,
+    horizontal_gap: u16,
+) -> [u16; MAX_GRAPH_NODES] {
+    let mut widths = [1u16; MAX_GRAPH_NODES];
+    for &node in preorder.iter().rev() {
+        let child_count = children[node].len();
+        if child_count == 0 {
+            widths[node] = 1;
+            continue;
         }
-        path.pop();
+
+        let mut total = 0u16;
+        for &child in &children[node] {
+            total = total.saturating_add(widths[child]);
+        }
+        total = total.saturating_add(horizontal_gap.saturating_mul((child_count.saturating_sub(1)) as u16));
+        widths[node] = total.max(1);
     }
-    false
+    widths
 }
 
-fn append_best_descent(node: usize, children: &[Vec<usize>], path: &mut Vec<usize>) {
+fn build_spine(
+    root: usize,
+    anchor: usize,
+    children: &[ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES],
+    widths: &[u16; MAX_GRAPH_NODES],
+    graph: &PresentationGraph,
+) -> ArrayVec<usize, MAX_GRAPH_NODES> {
+    let mut spine = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    let mut path = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    let mut parent = [None; MAX_GRAPH_NODES];
+    let mut stack = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    stack.push(root);
+    parent[root] = Some(root);
+    while let Some(node) = stack.pop() {
+        for &child in &children[node] {
+            if parent[child].is_none() {
+                parent[child] = Some(node);
+                stack.push(child);
+            }
+        }
+    }
+
+    let mut current = Some(anchor);
+    while let Some(node) = current {
+        path.push(node);
+        if node == root {
+            break;
+        }
+        current = parent[node];
+    }
+
+    if path.last().copied() != Some(root) {
+        spine.push(root);
+        append_best_descent(root, children, widths, graph, &mut spine);
+        return spine;
+    }
+
+    while let Some(node) = path.pop() {
+        spine.push(node);
+    }
+
+    append_best_descent(anchor, children, widths, graph, &mut spine);
+    spine
+}
+
+fn append_best_descent(
+    node: usize,
+    children: &[ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES],
+    widths: &[u16; MAX_GRAPH_NODES],
+    graph: &PresentationGraph,
+    spine: &mut ArrayVec<usize, MAX_GRAPH_NODES>,
+) {
     let mut current = node;
-    while let Some(&next) = children[current].iter().max_by_key(|child| children[**child].len()) {
-        if path.last().copied() != Some(next) {
-            path.push(next);
+    while let Some(&next) = children[current].iter().max_by(|left, right| {
+        widths[**left]
+            .cmp(&widths[**right])
+            .then_with(|| compare_nodes(graph, **left, **right))
+    }) {
+        if spine.last().copied() != Some(next) {
+            spine.push(next);
         }
         current = next;
     }
 }
 
-fn assign_subtree_fanout(
+fn ordered_children(
     node: usize,
-    origin: PositionedNode,
-    parent_offset: i16,
-    depth: u16,
-    children: &[Vec<usize>],
-    spine: &[usize],
+    children: &[ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES],
+    spine: &ArrayVec<usize, MAX_GRAPH_NODES>,
+    widths: &[u16; MAX_GRAPH_NODES],
+    graph: &PresentationGraph,
+) -> ArrayVec<usize, MAX_GRAPH_NODES> {
+    let mut ordered = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+    let spine_child = spine
+        .windows(2)
+        .find(|window| window[0] == node)
+        .map(|window| window[1]);
+
+    if let Some(spine_child) = spine_child {
+        let mut side_children = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+        for &child in &children[node] {
+            if child != spine_child {
+                side_children.push(child);
+            }
+        }
+
+        side_children.as_mut_slice().sort_by(|&left, &right| {
+            widths[right]
+                .cmp(&widths[left])
+                .then_with(|| compare_nodes(graph, left, right))
+        });
+
+        let mut left = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+        let mut right = ArrayVec::<usize, MAX_GRAPH_NODES>::new();
+        let mut left_width = 0u16;
+        let mut right_width = 0u16;
+        for child in side_children {
+            if left_width <= right_width {
+                left.push(child);
+                left_width = left_width.saturating_add(widths[child]);
+            } else {
+                right.push(child);
+                right_width = right_width.saturating_add(widths[child]);
+            }
+        }
+
+        left.as_mut_slice().sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
+        right.as_mut_slice().sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
+
+        for child in left.into_iter().rev() {
+            ordered.push(child);
+        }
+        ordered.push(spine_child);
+        for child in right {
+            ordered.push(child);
+        }
+    } else {
+        ordered.extend(children[node].iter().copied());
+    }
+
+    ordered
+}
+
+#[derive(Clone, Copy)]
+struct LayoutTask {
+    node: usize,
+    left: u16,
+    sibling_rank: u16,
+}
+
+fn index_of(graph: &PresentationGraph, id: &str) -> Option<usize> {
+    graph.nodes.iter().position(|node| node.id == id)
+}
+
+fn blend_gap(min_gap: u16, max_gap: u16, compression: f32) -> u16 {
+    if max_gap <= min_gap {
+        return max_gap.max(min_gap);
+    }
+
+    let t = (1.0 - compression.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let value = min_gap as f32 + (max_gap - min_gap) as f32 * t;
+    value.round().clamp(min_gap as f32, max_gap as f32) as u16
+}
+
+fn route_edge_points(
+    start: PositionedNode,
+    end: PositionedNode,
+    bright: bool,
+    compression: f32,
     area: Rect,
-    positions: &mut [PositionedNode],
-) {
-    let side_children = children[node]
-        .iter()
-        .copied()
-        .filter(|child| !spine.contains(child))
-        .collect::<Vec<_>>();
-    if side_children.is_empty() {
-        return;
-    }
-
-    let spread = (8_i16 - depth as i16 * 2).max(4);
-    let direction = if parent_offset < 0 { -1 } else { 1 };
-    let offsets = symmetric_offsets(side_children.len(), spread as u16);
-    for (index, child) in side_children.into_iter().enumerate() {
-        let local = offsets[index] / 2;
-        positions[child] = PositionedNode {
-            x: (origin.x as i16 + direction * spread + local)
-                .clamp(area.x.saturating_add(2) as i16, area.x.saturating_add(area.width.saturating_sub(3)) as i16)
-                as u16,
-            y: (origin.y as i16 + 3 + index as i16)
-                .clamp(area.y.saturating_add(2) as i16, area.y.saturating_add(area.height.saturating_sub(3)) as i16)
-                as u16,
-        };
-        assign_subtree_fanout(
-            child,
-            positions[child],
-            parent_offset,
-            depth.saturating_add(1),
-            children,
-            spine,
-            area,
-            positions,
-        );
-    }
-}
-
-fn symmetric_offsets(count: usize, spread: u16) -> Vec<i16> {
-    let mut offsets = Vec::with_capacity(count);
-    let pairs = [0_i16, -1, 1, -2, 2, -3, 3, -4, 4];
-    for slot in pairs.into_iter().take(count) {
-        offsets.push(slot * spread as i16 / 2);
-    }
-    offsets.sort_unstable();
-    offsets
-}
-
-fn compare_nodes(graph: &PresentationGraph, left: usize, right: usize) -> Ordering {
-    let left_node = &graph.nodes[left];
-    let right_node = &graph.nodes[right];
-    role_rank(left_node)
-        .cmp(&role_rank(right_node))
-        .then_with(|| kind_rank(left_node).cmp(&kind_rank(right_node)))
-        .then_with(|| left_node.label.cmp(&right_node.label))
-}
-
-fn role_rank(node: &PresentationNode) -> u8 {
-    match node.role.as_str() {
-        "anchor" => 0,
-        _ => 1,
-    }
-}
-
-fn kind_rank(node: &PresentationNode) -> u8 {
-    match node.kind.as_str() {
-        "struct" => 0,
-        "Field" => 1,
-        "Module" => 2,
-        _ => 3,
-    }
-}
-
-fn raster_line(start: PositionedNode, end: PositionedNode) -> Vec<(u16, u16)> {
-    let mut points = Vec::new();
+) -> ArrayVec<(u16, u16), MAX_ROUTE_POINTS> {
+    let mut points = ArrayVec::<(u16, u16), MAX_ROUTE_POINTS>::new();
+    let area_left = area.x;
+    let area_right = area.x.saturating_add(area.width.saturating_sub(1));
+    let area_top = area.y;
+    let area_bottom = area.y.saturating_add(area.height.saturating_sub(1));
+    let compression = compression.clamp(0.0, 1.0);
+    let bend = if bright {
+        1
+    } else {
+        1 + ((1.0 - compression) * 3.0).round() as i16
+    };
     let dx = end.x.abs_diff(start.x);
     let dy = end.y.abs_diff(start.y);
-    let sx = if start.x < end.x { 1_i32 } else { -1_i32 };
-    let sy = if start.y < end.y { 1_i32 } else { -1_i32 };
-    let mut cx = i32::from(start.x);
-    let mut cy = i32::from(start.y);
+
+    if dx <= 1 || dy <= 2 {
+        raster_segment(&mut points, (start.x, start.y), (end.x, end.y));
+        return points;
+    }
+
+    let direction = if end.x >= start.x { 1 } else { -1 };
+    let bend1 = (
+        clamp_i16(
+            start.x as i16 + direction * bend,
+            area_left.saturating_add(1) as i16,
+            area_right.saturating_sub(1) as i16,
+        ) as u16,
+        (start.y.saturating_add(1)).min(area_bottom),
+    );
+    let bend2 = (
+        clamp_i16(
+            end.x as i16 - direction * bend,
+            area_left.saturating_add(1) as i16,
+            area_right.saturating_sub(1) as i16,
+        ) as u16,
+        (end.y.saturating_sub(1)).max(area_top),
+    );
+
+    raster_segment(&mut points, (start.x, start.y), bend1);
+    raster_segment(&mut points, bend1, bend2);
+    raster_segment(&mut points, bend2, (end.x, end.y));
+    points
+}
+
+fn raster_segment(points: &mut ArrayVec<(u16, u16), MAX_ROUTE_POINTS>, start: (u16, u16), end: (u16, u16)) {
+    let dx = end.0.abs_diff(start.0);
+    let dy = end.1.abs_diff(start.1);
+    let sx = if start.0 < end.0 { 1_i32 } else { -1_i32 };
+    let sy = if start.1 < end.1 { 1_i32 } else { -1_i32 };
+    let mut cx = i32::from(start.0);
+    let mut cy = i32::from(start.1);
     let mut err = i32::from(dx) - i32::from(dy);
 
     loop {
-        points.push((cx as u16, cy as u16));
-        if cx == i32::from(end.x) && cy == i32::from(end.y) {
+        let point = (cx as u16, cy as u16);
+        if points.last().copied() != Some(point) {
+            points.push(point);
+        }
+        if cx == i32::from(end.0) && cy == i32::from(end.1) {
             break;
         }
         let err2 = err * 2;
@@ -445,8 +657,6 @@ fn raster_line(start: PositionedNode, end: PositionedNode) -> Vec<(u16, u16)> {
             cy += sy;
         }
     }
-
-    points
 }
 
 fn paint_background(buffer: &mut Buffer, area: Rect) {
@@ -478,16 +688,57 @@ fn background_char(x: u16, y: u16) -> char {
     }
 }
 
-fn paint_edges(buffer: &mut Buffer, layout: &GraphLayout) {
-    for edge in &layout.edges {
-        for pair in edge.points.windows(3) {
+fn paint_edges(
+    buffer: &mut Buffer,
+    graph: &PresentationGraph,
+    layout: &GraphLayout,
+    area: Rect,
+) {
+    for edge in &graph.edges {
+        let Some(source) = index_of(graph, edge.source.as_str()) else {
+            continue;
+        };
+        let Some(target) = index_of(graph, edge.target.as_str()) else {
+            continue;
+        };
+        let bright = layout.on_spine[source]
+            && layout.on_spine[target]
+            && layout.spine.windows(2).any(|window| window == [source, target]);
+        let route = route_edge_points(
+            layout.positions[source],
+            layout.positions[target],
+            bright,
+            layout.compression,
+            area,
+        );
+        if route.len() < 3 {
+            let glyph = if layout.positions[source].x == layout.positions[target].x {
+                '│'
+            } else if layout.positions[source].y == layout.positions[target].y {
+                '─'
+            } else {
+                '╱'
+            };
+            for (x, y) in route {
+                if let Some(cell) = buffer.cell_mut((x, y)) {
+                    cell.set_char(glyph);
+                    cell.set_style(Style::default().fg(if bright {
+                        Color::Rgb(78, 141, 121)
+                    } else {
+                        Color::Rgb(44, 63, 72)
+                    }));
+                }
+            }
+            continue;
+        }
+        for pair in route.windows(3) {
             let prev = pair[0];
             let point = pair[1];
             let next = pair[2];
             let ch = edge_glyph(prev, point, next);
             if let Some(cell) = buffer.cell_mut((point.0, point.1)) {
                 cell.set_char(ch);
-                cell.set_style(Style::default().fg(if edge.bright {
+                cell.set_style(Style::default().fg(if bright {
                     Color::Rgb(78, 141, 121)
                 } else {
                     Color::Rgb(44, 63, 72)
@@ -550,6 +801,12 @@ fn paint_measurement_footer(
             format!(" {}  ", artifact.seed.label),
             Style::default().fg(colors::TEXT),
         ),
+        Span::styled("comp ", Style::default().fg(colors::ACCENT)),
+        Span::styled(
+            format!("{:.2}", layout.compression),
+            Style::default().fg(colors::TEXT),
+        ),
+        Span::raw(" "),
         Span::styled("used ", Style::default().fg(colors::ACCENT)),
         Span::styled(
             format!("{}x{}", layout.used_width, layout.used_height),
@@ -591,4 +848,34 @@ fn summary_labels(graph: &PresentationGraph) -> (&str, &str, &str) {
 
 fn compact_name(label: &str) -> &str {
     label.split(':').next_back().unwrap_or(label)
+}
+
+fn compare_nodes(graph: &PresentationGraph, left: usize, right: usize) -> Ordering {
+    let left_node = &graph.nodes[left];
+    let right_node = &graph.nodes[right];
+    role_rank(left_node)
+        .cmp(&role_rank(right_node))
+        .then_with(|| kind_rank(left_node).cmp(&kind_rank(right_node)))
+        .then_with(|| left_node.label.cmp(&right_node.label))
+}
+
+fn role_rank(node: &PresentationNode) -> u8 {
+    match node.role.as_str() {
+        "anchor" => 0,
+        _ => 1,
+    }
+}
+
+fn kind_rank(node: &PresentationNode) -> u8 {
+    match node.kind.as_str() {
+        "struct" => 0,
+        "Module" => 1,
+        "Primary" => 2,
+        "Field" => 3,
+        _ => 4,
+    }
+}
+
+fn clamp_i16(value: i16, min: i16, max: i16) -> i16 {
+    value.clamp(min, max)
 }
