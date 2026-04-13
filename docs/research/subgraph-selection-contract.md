@@ -546,7 +546,7 @@ For `03 / explanation`, a reasonable first preset is:
 ```
 
 This is deliberately biased toward the compact explanation graph we already found in
-`ploke_db_primary`.
+the primary graph database.
 
 ## Recommendation For The Next Implementation Step
 

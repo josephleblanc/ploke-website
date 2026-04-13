@@ -97,7 +97,7 @@ Verified this turn:
   - non-`dev-ui` artifact metric fields currently unused
 - unrelated dirty worktree items still exist:
   - `.gitignore`
-  - `src/bin/extract_graph_snapshots.rs`
+  - graph snapshot extraction tooling
   - graph artifact JSON files
   - assessment docs / README updates
 - do not confuse those unrelated changes with the website framing work

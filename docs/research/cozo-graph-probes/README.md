@@ -52,7 +52,7 @@ cozoq workspace --file docs/research/cozo-graph-probes/05-sample-modules.cozo
   - This is the closest current query to the kind of subgraph we likely want to freeze into a site artifact.
 
 - `08-bounded-neighborhood-primary-embeddable_nodes.cozo`
-  - Bounded recursive neighborhood around real `ploke_db_primary` method `embeddable_nodes`.
+  - Bounded recursive neighborhood around a real primary graph database method `embeddable_nodes`.
   - Current best compact real-backup seed found on `2026-04-12`.
   - Returns a 6-edge subgraph: module `crate::query::builder`, one impl block, and five impl-associated methods.
 
@@ -79,10 +79,10 @@ The two most useful results so far were:
 4. Expand with `07` or `08`, depending on whether you are probing the fixture or the real primary backup.
 5. Once a neighborhood shape is clearly useful, either:
    - adapt `07` into a seed-specific extraction query, or
-   - move the logic into Rust/ploke-db helper code and serialize a compact graph artifact.
+   - move the logic into Rust helper code and serialize a compact graph artifact.
 
 ## Notes
 
 - The hardcoded ids in `06` and `07` are from the `fixture-nodes` backup DB and are not expected to generalize to other DBs.
-- `08` is intentionally specific to `ploke_db_primary_2026-03-22.sqlite`.
+- `08` is intentionally specific to the primary graph snapshot `2026-03-22.sqlite`.
 - The failed `:explain` attempt was not saved here; the useful path for now is working data-returning queries rather than planner introspection.

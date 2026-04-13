@@ -19,7 +19,7 @@ const FALLBACK_RAW_RUN_JSON: &str = include_str!(concat!(
 ));
 const PLAYBACK_WINDOW_ROWS: usize = 20;
 const DEBUG_COLOR: Color = Color::Rgb(126, 156, 196);
-const MESSAGE_COLOR: Color = Color::Rgb(240, 198, 116);
+const MESSAGE_COLOR: Color = colors::TEXT;
 const TOOL_COLOR: Color = Color::Rgb(106, 227, 153);
 const TOOL_DONE_COLOR: Color = Color::Rgb(91, 214, 129);
 const TOOL_FAIL_COLOR: Color = Color::Rgb(255, 111, 97);
@@ -459,6 +459,16 @@ impl EvalPlaybackRun {
         }
         if let Some(row) = first_tool_row(&items, |text| {
             text.starts_with("request_code_context completed")
+        }) {
+            rows.push(row);
+        }
+        if let Some(row) =
+            first_tool_row(&items, |text| text.starts_with("apply_code_edit requested"))
+        {
+            rows.push(row);
+        }
+        if let Some(row) = first_tool_row(&items, |text| {
+            text.starts_with("non_semantic_patch completed")
         }) {
             rows.push(row);
         }
@@ -1351,6 +1361,23 @@ fn summarize_tool_request_detail(tool: &str, payload: &Value) -> Option<String> 
 fn summarize_tool_ui_payload(payload: &Value) -> Option<String> {
     if let Some(tool) = payload.get("tool").and_then(Value::as_str) {
         match tool {
+            "read_file" => {
+                let summary = payload
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .and_then(|value| value.strip_prefix("Read "))
+                    .map(short_path);
+                let lines = field_value(payload, "lines").filter(|value| value != "full");
+                let truncated = field_value(payload, "truncated")
+                    .as_deref()
+                    .is_some_and(|value| value == "true");
+                return summary.map(|file| match (lines, truncated) {
+                    (Some(lines), true) => format!("read {file} lines {lines} (truncated)"),
+                    (Some(lines), false) => format!("read {file} lines {lines}"),
+                    (None, true) => format!("read {file} (truncated)"),
+                    (None, false) => format!("read {file}"),
+                });
+            }
             "request_code_context" => {
                 let search = field_value(payload, "search_term")?;
                 let returned =
@@ -1377,13 +1404,13 @@ fn summarize_tool_ui_payload(payload: &Value) -> Option<String> {
                     "cargo {command}: {errors} errors, {warnings} warnings"
                 ));
             }
-            "apply_code_edit" | "non_semantic_patch" => {
-                let status = field_value(payload, "status").unwrap_or_else(|| "pending".to_owned());
+            "apply_code_edit" => {
                 let files = field_value(payload, "files").unwrap_or_else(|| "1".to_owned());
-                let edits = field_value(payload, "applied")
-                    .or_else(|| field_value(payload, "staged"))
-                    .unwrap_or_else(|| "1".to_owned());
-                return Some(format!("{status}: {edits} edit(s) across {files} file(s)"));
+                return Some(format!("edit prepared across {files} file(s)"));
+            }
+            "non_semantic_patch" => {
+                let files = field_value(payload, "files").unwrap_or_else(|| "1".to_owned());
+                return Some(format!("patch normalized across {files} file(s)"));
             }
             _ => {}
         }
