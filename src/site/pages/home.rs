@@ -7,11 +7,16 @@ use crate::{
     site::components::{
         annotation::ConnectorStyle,
         eval_playback::EvalPlaybackRun,
+        explanation_graph::{
+            collect_explanation_graph_regions, explanation_node_count, explanation_node_index,
+            explanation_property_count, handle_explanation_inspector_key,
+            render_explanation_inspector, ExplanationGraphState,
+        },
         hero_landing::HeroLanding,
         section::{
-            render_demo_inspector, render_demo_section, render_section, section_index,
-            DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS, DEMO_NOTE_TUNINGS_DEFAULT,
-            HOME_SECTIONS,
+            explanation_graph_area, render_demo_inspector, render_demo_section, render_section,
+            section_index, DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS,
+            DEMO_NOTE_TUNINGS_DEFAULT, HOME_SECTIONS,
         },
     },
     ui::input::{ElementId, InputEvent, InteractiveRegion},
@@ -27,6 +32,7 @@ pub struct HomePage {
     demo_connector_style_index: u16,
     demo_note_index: u16,
     demo_note_tunings: [DemoNoteTuning; 3],
+    explanation_graph: ExplanationGraphState,
 }
 
 impl Default for HomePage {
@@ -54,6 +60,7 @@ impl HomePage {
             demo_connector_style_index: demo_connector_style_index.unwrap_or(0),
             demo_note_index: 0,
             demo_note_tunings: DEMO_NOTE_TUNINGS_DEFAULT,
+            explanation_graph: ExplanationGraphState::default(),
         }
     }
 
@@ -74,6 +81,7 @@ impl HomePage {
             demo_connector_style,
             self.eval_playback_index,
             &self.demo_note_tunings,
+            &self.explanation_graph,
         );
     }
 
@@ -98,6 +106,7 @@ impl HomePage {
                     self.demo_connector_style(),
                     self.eval_playback_index,
                     &self.demo_note_tunings,
+                    &self.explanation_graph,
                 );
                 true
             }
@@ -126,6 +135,7 @@ impl HomePage {
                         area,
                         section,
                         index + 1 < HOME_SECTIONS.len(),
+                        &self.explanation_graph,
                     );
                 }
                 true
@@ -184,6 +194,13 @@ impl HomePage {
                     self.scroll
                 };
             }
+            InputEvent::Mouse(mouse_event) => {
+                if let Some(index) = target.and_then(explanation_node_index) {
+                    if mouse_event.event == ratzilla::event::MouseEventKind::Pressed {
+                        self.explanation_graph.selected_node = Some(index);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -201,10 +218,23 @@ impl HomePage {
         if let Some(demo_rect) = visible_section_rect(body, self.scroll, 1, slide_height) {
             out.push(InteractiveRegion::new(ElementId::SECTION_DEMO, demo_rect).focusable());
         }
+        if let Some(explanation_rect) = visible_section_rect(body, self.scroll, 2, slide_height) {
+            out.push(
+                InteractiveRegion::new(ElementId::SECTION_EXPLANATION, explanation_rect)
+                    .focusable(),
+            );
+            if let Some(graph_rect) = explanation_graph_area(explanation_rect) {
+                collect_explanation_graph_regions(graph_rect, &self.explanation_graph, out);
+            }
+        }
     }
 
     pub fn hero(&self) -> &HeroLanding {
         &self.hero
+    }
+
+    pub fn explanation_selected_node(&self) -> Option<usize> {
+        self.explanation_graph.selected_node
     }
 
     pub fn hero_mut(&mut self) -> &mut HeroLanding {
@@ -227,6 +257,48 @@ impl HomePage {
             self.demo_note_index,
             self.current_demo_note_tuning(),
         );
+    }
+
+    pub fn explanation_property_count(&self) -> usize {
+        explanation_property_count()
+    }
+
+    pub fn set_explanation_selected_node(&mut self, selected_node: Option<usize>) -> bool {
+        match selected_node {
+            Some(index) if index < explanation_node_count() => {
+                self.explanation_graph.selected_node = Some(index);
+                true
+            }
+            Some(_) => false,
+            None => {
+                self.explanation_graph.selected_node = None;
+                true
+            }
+        }
+    }
+
+    pub fn scroll_to_section(&mut self, section_id: &str, body: Rect) -> bool {
+        let Some(index) = section_index(section_id) else {
+            return false;
+        };
+        let slide_height = slide_height(body);
+        self.scroll = (index as u16)
+            .saturating_mul(slide_height)
+            .min(max_scroll(body, slide_height));
+        true
+    }
+
+    pub fn render_explanation_inspector(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        selected_property: usize,
+    ) {
+        render_explanation_inspector(frame, area, selected_property, &self.explanation_graph);
+    }
+
+    pub fn handle_explanation_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
+        handle_explanation_inspector_key(&mut self.explanation_graph, key, selected_property);
     }
 
     pub fn handle_demo_inspector_key(&mut self, key: KeyCode, selected_property: usize) {
@@ -388,6 +460,7 @@ fn render_scrolled_sections(
     demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
     demo_note_tunings: &[DemoNoteTuning],
+    explanation_graph: &ExplanationGraphState,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -415,6 +488,7 @@ fn render_scrolled_sections(
                 rect,
                 *section,
                 index + 1 < HOME_SECTIONS.len(),
+                explanation_graph,
             );
         }
     }
@@ -434,6 +508,7 @@ fn render_scrolled_sections_snapshot(
     demo_connector_style: ConnectorStyle,
     eval_playback_index: usize,
     demo_note_tunings: &[DemoNoteTuning],
+    explanation_graph: &ExplanationGraphState,
 ) {
     let document_height = document_height(slide_height);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
@@ -461,6 +536,7 @@ fn render_scrolled_sections_snapshot(
                 rect,
                 *section,
                 index + 1 < HOME_SECTIONS.len(),
+                explanation_graph,
             );
         }
     }

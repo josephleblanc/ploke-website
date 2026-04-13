@@ -231,8 +231,7 @@ impl SiteApp {
                 self.selected = target;
             }
             InputEvent::Mouse(mouse_event)
-                if mouse_event.event == MouseEventKind::Pressed
-                    && !target.is_some_and(|id| self.is_inspectable(id)) =>
+                if mouse_event.event == MouseEventKind::Pressed && target.is_none() =>
             {
                 self.selected = None;
                 self.inspector_property = 0;
@@ -249,6 +248,41 @@ impl SiteApp {
         self.selected = Some(selected);
         self.inspector_property = property % self.selected_property_count().max(1);
         true
+    }
+
+    pub fn explanation_selected_node(&self) -> Option<usize> {
+        self.home.explanation_selected_node()
+    }
+
+    pub fn configure_explanation_snapshot(
+        &mut self,
+        viewport: Rect,
+        selected_node: Option<usize>,
+    ) -> bool {
+        let layout = self.shell.layout(viewport);
+        self.last_body_area = layout.body;
+        let scrolled = self.home.scroll_to_section("explanation", layout.body);
+        let selected = self.home.set_explanation_selected_node(selected_node);
+        scrolled && selected
+    }
+
+    pub fn show_inspector_for_snapshot_in_viewport(
+        &mut self,
+        selected: ElementId,
+        property: usize,
+        viewport: Rect,
+    ) -> bool {
+        if selected == ElementId::SECTION_DEMO {
+            let layout = self.shell.layout(viewport);
+            self.last_body_area = layout.body;
+            let _ = self.home.scroll_to_section("demo", layout.body);
+        } else if selected == ElementId::SECTION_EXPLANATION {
+            let layout = self.shell.layout(viewport);
+            self.last_body_area = layout.body;
+            let _ = self.home.scroll_to_section("explanation", layout.body);
+        }
+
+        self.show_inspector_for_snapshot(selected, property)
     }
 
     fn render_inspector(&self, frame: &mut Frame, shell_area: Rect) {
@@ -283,6 +317,9 @@ impl SiteApp {
         } else if selected == ElementId::SECTION_DEMO {
             self.home
                 .render_demo_inspector(frame, area, self.inspector_property);
+        } else if selected == ElementId::SECTION_EXPLANATION {
+            self.home
+                .render_explanation_inspector(frame, area, self.inspector_property);
         } else {
             self.shell
                 .render_inspector(frame, area, selected, self.inspector_property);
@@ -333,6 +370,9 @@ impl SiteApp {
         } else if selected == ElementId::SECTION_DEMO {
             self.home
                 .handle_demo_inspector_key(key_event.code, self.inspector_property);
+        } else if selected == ElementId::SECTION_EXPLANATION {
+            self.home
+                .handle_explanation_inspector_key(key_event.code, self.inspector_property);
         } else {
             self.shell
                 .handle_inspector_key(selected, key_event.code, self.inspector_property);
@@ -364,6 +404,8 @@ impl SiteApp {
                             self.home.hero().property_count()
                         } else if selected == ElementId::SECTION_DEMO {
                             self.home.demo_property_count()
+                        } else if selected == ElementId::SECTION_EXPLANATION {
+                            self.home.explanation_property_count()
                         } else {
                             self.shell.property_count(selected)
                         }
@@ -379,6 +421,7 @@ impl SiteApp {
             || self.header_nav.button(id).is_some()
             || id == self.home.hero().inspect_id()
             || id == ElementId::SECTION_DEMO
+            || id == ElementId::SECTION_EXPLANATION
             || id == ElementId::HEADER
             || id == ElementId::FOOTER
     }
@@ -395,5 +438,43 @@ impl SiteApp {
 impl Default for SiteApp {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SiteApp;
+    use crate::ui::input::{ElementId, InputEvent};
+    use ratatui::layout::Rect;
+    use ratzilla::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    #[test]
+    fn explanation_node_click_updates_selected_node() {
+        let viewport = Rect::new(0, 0, 140, 60);
+        let mut site = SiteApp::new();
+        assert!(site.configure_explanation_snapshot(viewport, None));
+
+        let mut regions = Vec::new();
+        site.collect_interactive_regions(viewport, &mut regions);
+        let target = regions
+            .iter()
+            .find(|region| matches!(region.id, ElementId::PrototypeNode(_)))
+            .copied()
+            .expect("explanation node region");
+
+        site.handle_input(
+            InputEvent::Mouse(MouseEvent {
+                button: MouseButton::Left,
+                event: MouseEventKind::Pressed,
+                x: u32::from(target.rect.x.saturating_add(1)),
+                y: u32::from(target.rect.y.saturating_add(1)),
+                ctrl: false,
+                alt: false,
+                shift: false,
+            }),
+            Some(target.id),
+        );
+
+        assert_eq!(site.explanation_selected_node(), Some(0));
     }
 }

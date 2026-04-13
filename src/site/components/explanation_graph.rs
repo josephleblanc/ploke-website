@@ -7,21 +7,64 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget, Wrap},
+    Frame,
 };
+use ratzilla::event::KeyCode;
 use serde::Deserialize;
 
-use crate::ui::chrome::colors;
+use crate::{
+    site::{
+        graph::{DynamicPrototypeNodeKind, PrototypeNodeId},
+        inspector::{self, InspectorHeader, InspectorPropertyRow},
+    },
+    ui::{
+        chrome::colors,
+        input::{ElementId, InteractiveRegion},
+    },
+};
 
 pub const EXPLANATION_GRAPH_COMPRESSION: f32 = 0.42;
+pub const EXPLANATION_GRAPH_WIDTH_FILL: f32 = 0.76;
+pub const EXPLANATION_GRAPH_HEIGHT_FILL: f32 = 0.72;
 
-const GENERIC_STRUCT_ARTIFACT_JSON: &str =
-    include_str!("../../../data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json");
+const GENERIC_STRUCT_ARTIFACT_JSON: &str = include_str!(
+    "../../../data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json"
+);
 const MAX_GRAPH_NODES: usize = 32;
 const MAX_ROUTE_POINTS: usize = 256;
 const DEFAULT_HORIZONTAL_GAP: u16 = 1;
 const DEFAULT_VERTICAL_GAP: u16 = 2;
+const MAX_HORIZONTAL_GAP: u16 = 18;
+const MAX_VERTICAL_GAP: u16 = 16;
 
-pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect, compression: f32) {
+#[derive(Clone, Copy, Debug)]
+pub struct ExplanationGraphParams {
+    pub compression: f32,
+    pub width_fill: f32,
+    pub height_fill: f32,
+}
+
+impl Default for ExplanationGraphParams {
+    fn default() -> Self {
+        Self {
+            compression: EXPLANATION_GRAPH_COMPRESSION,
+            width_fill: EXPLANATION_GRAPH_WIDTH_FILL,
+            height_fill: EXPLANATION_GRAPH_HEIGHT_FILL,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExplanationGraphState {
+    pub selected_node: Option<usize>,
+    pub params: ExplanationGraphParams,
+}
+
+pub fn render_explanation_graph_section(
+    buffer: &mut Buffer,
+    area: Rect,
+    state: &ExplanationGraphState,
+) {
     if area.width < 36 || area.height < 12 {
         Paragraph::new("graph pane too small")
             .style(Style::default().fg(colors::MUTED))
@@ -37,7 +80,8 @@ pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect, compres
     let inner = graph_block.inner(area);
     graph_block.render(area, buffer);
 
-    let Some(layout) = build_cathedral_layout(&artifact.presentation_graph, inner, compression) else {
+    let Some(layout) = build_cathedral_layout(&artifact.presentation_graph, inner, state.params)
+    else {
         Paragraph::new("unable to fit graph")
             .style(Style::default().fg(colors::MUTED))
             .render(inner, buffer);
@@ -45,12 +89,30 @@ pub fn render_explanation_graph_section(buffer: &mut Buffer, area: Rect, compres
     };
 
     paint_background(buffer, inner);
-    paint_edges(buffer, &artifact.presentation_graph, &layout, inner);
-    paint_nodes(buffer, &artifact.presentation_graph, &layout);
+    paint_edges(
+        buffer,
+        &artifact.presentation_graph,
+        &layout,
+        inner,
+        state.selected_node,
+    );
+    paint_nodes(
+        buffer,
+        &artifact.presentation_graph,
+        &layout,
+        state.selected_node,
+    );
+    paint_annotation_card(
+        buffer,
+        inner,
+        &artifact.presentation_graph,
+        &layout,
+        state.selected_node,
+    );
     paint_measurement_footer(buffer, inner, artifact, &layout);
 }
 
-pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect) {
+pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &ExplanationGraphState) {
     if area.width < 24 || area.height < 8 {
         return;
     }
@@ -106,11 +168,129 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect) {
                 Style::default().fg(colors::MUTED),
             ),
         ]),
+        Line::from(vec![
+            Span::styled("params ", Style::default().fg(colors::ACCENT)),
+            Span::styled(
+                format!(
+                    "comp {:.2}  fill {:.0}%w/{:.0}%h",
+                    state.params.compression,
+                    state.params.width_fill * 100.0,
+                    state.params.height_fill * 100.0
+                ),
+                Style::default().fg(colors::TEXT),
+            ),
+        ]),
     ];
 
     Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: true })
         .render(area, buffer);
+}
+
+pub fn render_explanation_inspector(
+    frame: &mut Frame,
+    area: Rect,
+    selected_property: usize,
+    state: &ExplanationGraphState,
+) {
+    let artifact = graph_artifact();
+    let selected_label = state
+        .selected_node
+        .and_then(|index| artifact.presentation_graph.nodes.get(index))
+        .map(|node| compact_label(node.label.as_str(), 20))
+        .unwrap_or_else(|| String::from("none"));
+    let selected_detail = state
+        .selected_node
+        .map(|_| {
+            format!(
+                "[0..{}] +/- cycle  r clear",
+                artifact.presentation_graph.nodes.len().saturating_sub(1)
+            )
+        })
+        .unwrap_or_else(|| String::from("r clear  +/- cycle"));
+    let properties = vec![
+        InspectorPropertyRow {
+            label: "comp",
+            value: format!("{:.2}", state.params.compression),
+            detail: Some(String::from("[0.00..1.00] layout compression")),
+        },
+        InspectorPropertyRow {
+            label: "fill-w",
+            value: format!("{:.2}", state.params.width_fill),
+            detail: Some(String::from("[0.35..1.00] target width fill")),
+        },
+        InspectorPropertyRow {
+            label: "fill-h",
+            value: format!("{:.2}", state.params.height_fill),
+            detail: Some(String::from("[0.35..1.00] target height fill")),
+        },
+        InspectorPropertyRow {
+            label: "node",
+            value: selected_label,
+            detail: Some(selected_detail),
+        },
+    ];
+
+    inspector::render_property_inspector(
+        frame,
+        area,
+        InspectorHeader {
+            id: ElementId::SECTION_EXPLANATION,
+            element: "Explanation section",
+            relation_label: Some(("artifact", graph_artifact().seed.label.as_str())),
+        },
+        &properties,
+        selected_property,
+        &[
+            "click node selects it",
+            "]/down next  [/up prev",
+            "PgUp/PgDn move panel",
+            "+/- adjust  r reset  esc close",
+        ],
+    );
+}
+
+pub fn explanation_property_count() -> usize {
+    4
+}
+
+pub fn explanation_node_count() -> usize {
+    graph_artifact().presentation_graph.nodes.len()
+}
+
+pub fn handle_explanation_inspector_key(
+    state: &mut ExplanationGraphState,
+    key: KeyCode,
+    selected_property: usize,
+) {
+    match selected_property {
+        0 => adjust_param(
+            &mut state.params.compression,
+            EXPLANATION_GRAPH_COMPRESSION,
+            0.0,
+            1.0,
+            0.04,
+            key,
+        ),
+        1 => adjust_param(
+            &mut state.params.width_fill,
+            EXPLANATION_GRAPH_WIDTH_FILL,
+            0.35,
+            1.0,
+            0.03,
+            key,
+        ),
+        2 => adjust_param(
+            &mut state.params.height_fill,
+            EXPLANATION_GRAPH_HEIGHT_FILL,
+            0.35,
+            1.0,
+            0.03,
+            key,
+        ),
+        3 => handle_selected_node_key(state, key),
+        _ => {}
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -163,28 +343,40 @@ struct GraphLayout {
     positions: [PositionedNode; MAX_GRAPH_NODES],
     spine: ArrayVec<usize, MAX_GRAPH_NODES>,
     on_spine: [bool; MAX_GRAPH_NODES],
+    parent: [Option<usize>; MAX_GRAPH_NODES],
+    root: usize,
+    node_count: usize,
     used_width: u16,
     used_height: u16,
-    compression: f32,
+    params: ExplanationGraphParams,
 }
 
 fn graph_artifact() -> &'static GraphArtifact {
     static ARTIFACT: OnceLock<GraphArtifact> = OnceLock::new();
     ARTIFACT.get_or_init(|| {
-        serde_json::from_str(GENERIC_STRUCT_ARTIFACT_JSON).expect("valid explanation graph artifact")
+        serde_json::from_str(GENERIC_STRUCT_ARTIFACT_JSON)
+            .expect("valid explanation graph artifact")
     })
 }
 
 fn build_cathedral_layout(
     graph: &PresentationGraph,
     area: Rect,
-    compression: f32,
+    params: ExplanationGraphParams,
 ) -> Option<GraphLayout> {
-    if graph.nodes.is_empty() || graph.nodes.len() > MAX_GRAPH_NODES || area.width < 20 || area.height < 10 {
+    if graph.nodes.is_empty()
+        || graph.nodes.len() > MAX_GRAPH_NODES
+        || area.width < 20
+        || area.height < 10
+    {
         return None;
     }
 
-    let compression = compression.clamp(0.0, 1.0);
+    let params = ExplanationGraphParams {
+        compression: params.compression.clamp(0.0, 1.0),
+        width_fill: params.width_fill.clamp(0.35, 1.0),
+        height_fill: params.height_fill.clamp(0.35, 1.0),
+    };
     let node_count = graph.nodes.len();
     let mut children: [ArrayVec<usize, MAX_GRAPH_NODES>; MAX_GRAPH_NODES] =
         std::array::from_fn(|_| ArrayVec::new());
@@ -211,7 +403,9 @@ fn build_cathedral_layout(
     }
 
     for branch in &mut children[..node_count] {
-        branch.as_mut_slice().sort_by(|&left, &right| compare_nodes(graph, left, right));
+        branch
+            .as_mut_slice()
+            .sort_by(|&left, &right| compare_nodes(graph, left, right));
     }
 
     let root = indegree
@@ -277,37 +471,39 @@ fn build_cathedral_layout(
 
     let available_width = area.width.saturating_sub(4).max(1);
     let available_height = area.height.saturating_sub(4).max(1);
+    let target_width = ((available_width as f32) * params.width_fill).round() as u16;
+    let target_height = ((available_height as f32) * params.height_fill).round() as u16;
+    let target_width = target_width.clamp(available_width.min(8), available_width);
+    let target_height = target_height.clamp(available_height.min(6), available_height);
     let branch_gap_fit = if branch_slots == 0 {
         DEFAULT_HORIZONTAL_GAP
     } else {
-        available_width
-            .saturating_sub(node_count as u16)
-            .max(1)
-            / branch_slots.max(1)
+        target_width.saturating_sub(node_count as u16).max(1) / branch_slots.max(1)
     };
     let widest_layer_gap_fit = if widest_layer <= 1 {
         DEFAULT_HORIZONTAL_GAP
     } else {
-        available_width
-            .saturating_sub(node_count as u16)
-            .max(1)
-            / widest_layer.saturating_sub(1)
+        target_width.saturating_sub(node_count as u16).max(1) / widest_layer.saturating_sub(1)
     };
     let max_horizontal_gap = branch_gap_fit
         .min(widest_layer_gap_fit)
-        .clamp(DEFAULT_HORIZONTAL_GAP, 8);
+        .clamp(DEFAULT_HORIZONTAL_GAP, MAX_HORIZONTAL_GAP);
     let max_vertical_gap = if max_depth == 0 {
         DEFAULT_VERTICAL_GAP
     } else {
-        available_height
+        target_height
             .saturating_sub((max_depth as u16).saturating_add(1))
             .max(1)
             / max_depth.max(1)
     }
-    .clamp(DEFAULT_VERTICAL_GAP, 12);
+    .clamp(DEFAULT_VERTICAL_GAP, MAX_VERTICAL_GAP);
 
-    let horizontal_gap = blend_gap(DEFAULT_HORIZONTAL_GAP, max_horizontal_gap, compression);
-    let vertical_gap = blend_gap(DEFAULT_VERTICAL_GAP, max_vertical_gap, compression);
+    let horizontal_gap = blend_gap(
+        DEFAULT_HORIZONTAL_GAP,
+        max_horizontal_gap,
+        params.compression,
+    );
+    let vertical_gap = blend_gap(DEFAULT_VERTICAL_GAP, max_vertical_gap, params.compression);
     let node_widths = compute_subtree_widths(&children, &preorder, horizontal_gap);
     let spine = build_spine(root, anchor, &children, &node_widths, graph);
     let mut on_spine = [false; MAX_GRAPH_NODES];
@@ -317,12 +513,18 @@ fn build_cathedral_layout(
 
     let mut positions = [PositionedNode { x: 0, y: 0 }; MAX_GRAPH_NODES];
     let root_width = node_widths[root];
-    let horizontal_slack = available_width.saturating_sub(root_width);
+    let horizontal_slack = target_width.saturating_sub(root_width);
     let root_left = area
         .x
         .saturating_add(2)
         .saturating_add(horizontal_slack / 2);
-    let top_y = area.y.saturating_add(2);
+    let drawable_top = area.y.saturating_add(1);
+    let drawable_height = area.height.saturating_sub(3).max(1);
+    let layout_height = max_depth
+        .saturating_mul(vertical_gap)
+        .saturating_add(1)
+        .min(drawable_height);
+    let top_y = drawable_top.saturating_add(drawable_height.saturating_sub(layout_height) / 2);
     let mut tasks = ArrayVec::<LayoutTask, MAX_GRAPH_NODES>::new();
     tasks.push(LayoutTask {
         node: root,
@@ -395,7 +597,13 @@ fn build_cathedral_layout(
         let bright = on_spine[source]
             && on_spine[target]
             && spine.windows(2).any(|window| window == [source, target]);
-        for point in route_edge_points(positions[source], positions[target], bright, compression, area) {
+        for point in route_edge_points(
+            positions[source],
+            positions[target],
+            bright,
+            params.compression,
+            area,
+        ) {
             min_x = min_x.min(point.0);
             max_x = max_x.max(point.0);
             min_y = min_y.min(point.1);
@@ -407,10 +615,98 @@ fn build_cathedral_layout(
         positions,
         spine,
         on_spine,
+        parent,
+        root,
+        node_count,
         used_width: max_x.saturating_sub(min_x).saturating_add(1),
         used_height: max_y.saturating_sub(min_y).saturating_add(1),
-        compression,
+        params,
     })
+}
+
+pub fn collect_explanation_graph_regions(
+    area: Rect,
+    state: &ExplanationGraphState,
+    out: &mut Vec<InteractiveRegion>,
+) {
+    if area.width < 36 || area.height < 12 {
+        return;
+    }
+
+    let inner = Block::bordered().inner(area);
+    let artifact = graph_artifact();
+    let Some(layout) = build_cathedral_layout(&artifact.presentation_graph, inner, state.params)
+    else {
+        return;
+    };
+
+    for index in 0..layout.node_count {
+        let position = layout.positions[index];
+        let rect = Rect::new(
+            position.x.saturating_sub(1),
+            position.y.saturating_sub(1),
+            3,
+            3,
+        );
+        out.push(
+            InteractiveRegion::new(ElementId::explanation_node(index as u8), rect).focusable(),
+        );
+    }
+}
+
+pub fn explanation_node_index(id: ElementId) -> Option<usize> {
+    match id {
+        ElementId::PrototypeNode(PrototypeNodeId::Dynamic(dynamic))
+            if dynamic.kind() == DynamicPrototypeNodeKind::ExplanationNode =>
+        {
+            Some(dynamic.slot() as usize)
+        }
+        _ => None,
+    }
+}
+
+fn adjust_param(value: &mut f32, default: f32, min: f32, max: f32, step: f32, key: KeyCode) {
+    match key {
+        KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+            *value = (*value + step).clamp(min, max);
+        }
+        KeyCode::Char('-') | KeyCode::Left => {
+            *value = (*value - step).clamp(min, max);
+        }
+        KeyCode::Char('r') => {
+            *value = default;
+        }
+        _ => {}
+    }
+}
+
+fn handle_selected_node_key(state: &mut ExplanationGraphState, key: KeyCode) {
+    let total = graph_artifact().presentation_graph.nodes.len();
+    if total == 0 {
+        state.selected_node = None;
+        return;
+    }
+
+    match key {
+        KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Right => {
+            let next = state
+                .selected_node
+                .map(|index| (index + 1) % total)
+                .unwrap_or(0);
+            state.selected_node = Some(next);
+        }
+        KeyCode::Char('-') | KeyCode::Left => {
+            let next = state
+                .selected_node
+                .map(|index| if index == 0 { total - 1 } else { index - 1 })
+                .unwrap_or(total - 1);
+            state.selected_node = Some(next);
+        }
+        KeyCode::Char('r') => {
+            state.selected_node = None;
+        }
+        _ => {}
+    }
 }
 
 fn compute_subtree_widths(
@@ -430,7 +726,8 @@ fn compute_subtree_widths(
         for &child in &children[node] {
             total = total.saturating_add(widths[child]);
         }
-        total = total.saturating_add(horizontal_gap.saturating_mul((child_count.saturating_sub(1)) as u16));
+        total = total
+            .saturating_add(horizontal_gap.saturating_mul((child_count.saturating_sub(1)) as u16));
         widths[node] = total.max(1);
     }
     widths
@@ -542,8 +839,11 @@ fn ordered_children(
             }
         }
 
-        left.as_mut_slice().sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
-        right.as_mut_slice().sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
+        left.as_mut_slice()
+            .sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
+        right
+            .as_mut_slice()
+            .sort_by(|&left_child, &right_child| compare_nodes(graph, left_child, right_child));
 
         for child in left.into_iter().rev() {
             ordered.push(child);
@@ -583,7 +883,7 @@ fn blend_gap(min_gap: u16, max_gap: u16, compression: f32) -> u16 {
 fn route_edge_points(
     start: PositionedNode,
     end: PositionedNode,
-    bright: bool,
+    structural_bright: bool,
     compression: f32,
     area: Rect,
 ) -> ArrayVec<(u16, u16), MAX_ROUTE_POINTS> {
@@ -593,7 +893,7 @@ fn route_edge_points(
     let area_top = area.y;
     let area_bottom = area.y.saturating_add(area.height.saturating_sub(1));
     let compression = compression.clamp(0.0, 1.0);
-    let bend = if bright {
+    let bend = if structural_bright {
         1
     } else {
         1 + ((1.0 - compression) * 3.0).round() as i16
@@ -630,7 +930,11 @@ fn route_edge_points(
     points
 }
 
-fn raster_segment(points: &mut ArrayVec<(u16, u16), MAX_ROUTE_POINTS>, start: (u16, u16), end: (u16, u16)) {
+fn raster_segment(
+    points: &mut ArrayVec<(u16, u16), MAX_ROUTE_POINTS>,
+    start: (u16, u16),
+    end: (u16, u16),
+) {
     let dx = end.0.abs_diff(start.0);
     let dy = end.1.abs_diff(start.1);
     let sx = if start.0 < end.0 { 1_i32 } else { -1_i32 };
@@ -693,7 +997,9 @@ fn paint_edges(
     graph: &PresentationGraph,
     layout: &GraphLayout,
     area: Rect,
+    selected_node: Option<usize>,
 ) {
+    let selected_path = selected_path_mask(layout, selected_node);
     for edge in &graph.edges {
         let Some(source) = index_of(graph, edge.source.as_str()) else {
             continue;
@@ -701,14 +1007,19 @@ fn paint_edges(
         let Some(target) = index_of(graph, edge.target.as_str()) else {
             continue;
         };
-        let bright = layout.on_spine[source]
+        let spine_bright = layout.on_spine[source]
             && layout.on_spine[target]
-            && layout.spine.windows(2).any(|window| window == [source, target]);
+            && layout
+                .spine
+                .windows(2)
+                .any(|window| window == [source, target]);
+        let selected_bright =
+            selected_path[source] && selected_path[target] && layout.parent[target] == Some(source);
         let route = route_edge_points(
             layout.positions[source],
             layout.positions[target],
-            bright,
-            layout.compression,
+            spine_bright,
+            layout.params.compression,
             area,
         );
         if route.len() < 3 {
@@ -722,11 +1033,7 @@ fn paint_edges(
             for (x, y) in route {
                 if let Some(cell) = buffer.cell_mut((x, y)) {
                     cell.set_char(glyph);
-                    cell.set_style(Style::default().fg(if bright {
-                        Color::Rgb(78, 141, 121)
-                    } else {
-                        Color::Rgb(44, 63, 72)
-                    }));
+                    cell.set_style(Style::default().fg(edge_color(spine_bright, selected_bright)));
                 }
             }
             continue;
@@ -738,13 +1045,21 @@ fn paint_edges(
             let ch = edge_glyph(prev, point, next);
             if let Some(cell) = buffer.cell_mut((point.0, point.1)) {
                 cell.set_char(ch);
-                cell.set_style(Style::default().fg(if bright {
-                    Color::Rgb(78, 141, 121)
-                } else {
-                    Color::Rgb(44, 63, 72)
-                }));
+                cell.set_style(Style::default().fg(edge_color(spine_bright, selected_bright)));
             }
         }
+    }
+}
+
+fn edge_color(spine_bright: bool, selected_bright: bool) -> Color {
+    if spine_bright && selected_bright {
+        Color::Rgb(110, 176, 150)
+    } else if selected_bright {
+        Color::Rgb(86, 132, 116)
+    } else if spine_bright {
+        Color::Rgb(78, 141, 121)
+    } else {
+        Color::Rgb(44, 63, 72)
     }
 }
 
@@ -764,7 +1079,13 @@ fn edge_glyph(prev: (u16, u16), point: (u16, u16), next: (u16, u16)) -> char {
     }
 }
 
-fn paint_nodes(buffer: &mut Buffer, graph: &PresentationGraph, layout: &GraphLayout) {
+fn paint_nodes(
+    buffer: &mut Buffer,
+    graph: &PresentationGraph,
+    layout: &GraphLayout,
+    selected_node: Option<usize>,
+) {
+    let selected_path = selected_path_mask(layout, selected_node);
     for (index, node) in graph.nodes.iter().enumerate() {
         let position = layout.positions[index];
         let (ch, style) = match node.role.as_str() {
@@ -778,11 +1099,104 @@ fn paint_nodes(buffer: &mut Buffer, graph: &PresentationGraph, layout: &GraphLay
             _ if node.kind == "Field" => ('○', Style::default().fg(colors::TEXT)),
             _ => ('○', Style::default().fg(Color::Rgb(123, 166, 150))),
         };
+        let style = if Some(index) == selected_node {
+            Style::default()
+                .fg(Color::Rgb(206, 236, 215))
+                .add_modifier(Modifier::BOLD)
+        } else if selected_path[index] {
+            style.fg(Color::Rgb(132, 194, 170))
+        } else {
+            style
+        };
         if let Some(cell) = buffer.cell_mut((position.x, position.y)) {
             cell.set_char(ch);
             cell.set_style(style);
         }
     }
+}
+
+fn selected_path_mask(
+    layout: &GraphLayout,
+    selected_node: Option<usize>,
+) -> [bool; MAX_GRAPH_NODES] {
+    let mut selected_path = [false; MAX_GRAPH_NODES];
+    let Some(mut current) = selected_node.filter(|index| *index < layout.node_count) else {
+        return selected_path;
+    };
+
+    loop {
+        selected_path[current] = true;
+        if current == layout.root {
+            break;
+        }
+        let Some(parent) = layout.parent[current] else {
+            break;
+        };
+        current = parent;
+    }
+    selected_path
+}
+
+fn paint_annotation_card(
+    buffer: &mut Buffer,
+    area: Rect,
+    graph: &PresentationGraph,
+    layout: &GraphLayout,
+    selected_node: Option<usize>,
+) {
+    let Some(index) = selected_node.filter(|index| *index < layout.node_count) else {
+        return;
+    };
+
+    let node = &graph.nodes[index];
+    let position = layout.positions[index];
+    let card_width = area.width.min(28).max(18);
+    let x = if position.x > area.x.saturating_add(area.width / 2) {
+        area.x.saturating_add(1)
+    } else {
+        area.x
+            .saturating_add(area.width.saturating_sub(card_width))
+            .saturating_sub(1)
+    };
+    let card_area = Rect::new(
+        x,
+        area.y.saturating_add(1),
+        card_width,
+        6.min(area.height.saturating_sub(2)),
+    );
+    if card_area.width < 12 || card_area.height < 4 {
+        return;
+    }
+
+    let block = Block::bordered()
+        .title(" node ")
+        .border_style(Style::default().fg(Color::Rgb(67, 110, 94)))
+        .style(Style::default().bg(Color::Rgb(14, 20, 24)));
+    let inner = block.inner(card_area);
+    block.render(card_area, buffer);
+
+    let lines = vec![
+        Line::from(vec![Span::styled(
+            compact_name(&node.label),
+            Style::default()
+                .fg(colors::TEXT)
+                .add_modifier(Modifier::BOLD),
+        )]),
+        Line::from(vec![
+            Span::styled("kind ", Style::default().fg(colors::ACCENT)),
+            Span::styled(node.kind.as_str(), Style::default().fg(colors::TEXT)),
+            Span::raw("  "),
+            Span::styled("role ", Style::default().fg(colors::ACCENT)),
+            Span::styled(node.role.as_str(), Style::default().fg(colors::TEXT)),
+        ]),
+        Line::from(vec![
+            Span::styled("id ", Style::default().fg(colors::ACCENT)),
+            Span::styled(short_id(&node.id), Style::default().fg(colors::MUTED)),
+        ]),
+    ];
+    Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: true })
+        .render(inner, buffer);
 }
 
 fn paint_measurement_footer(
@@ -796,17 +1210,29 @@ fn paint_measurement_footer(
     }
 
     let footer = Line::from(vec![
-        Span::styled(" nave ", Style::default().fg(colors::BG).bg(Color::Rgb(67, 110, 94))),
+        Span::styled(
+            " nave ",
+            Style::default().fg(colors::BG).bg(Color::Rgb(67, 110, 94)),
+        ),
         Span::styled(
             format!(" {}  ", artifact.seed.label),
             Style::default().fg(colors::TEXT),
         ),
         Span::styled("comp ", Style::default().fg(colors::ACCENT)),
         Span::styled(
-            format!("{:.2}", layout.compression),
+            format!("{:.2}", layout.params.compression),
             Style::default().fg(colors::TEXT),
         ),
         Span::raw(" "),
+        Span::styled("fill ", Style::default().fg(colors::ACCENT)),
+        Span::styled(
+            format!(
+                "{:.0}%/{:.0}% ",
+                layout.params.width_fill * 100.0,
+                layout.params.height_fill * 100.0
+            ),
+            Style::default().fg(colors::TEXT),
+        ),
         Span::styled("used ", Style::default().fg(colors::ACCENT)),
         Span::styled(
             format!("{}x{}", layout.used_width, layout.used_height),
@@ -848,6 +1274,23 @@ fn summary_labels(graph: &PresentationGraph) -> (&str, &str, &str) {
 
 fn compact_name(label: &str) -> &str {
     label.split(':').next_back().unwrap_or(label)
+}
+
+fn compact_label(label: &str, max_chars: usize) -> String {
+    let compact = compact_name(label);
+    let mut truncated = String::new();
+    for (index, ch) in compact.chars().enumerate() {
+        if index >= max_chars.saturating_sub(1) {
+            truncated.push('…');
+            return truncated;
+        }
+        truncated.push(ch);
+    }
+    truncated
+}
+
+fn short_id(label: &str) -> &str {
+    label.get(..8).unwrap_or(label)
 }
 
 fn compare_nodes(graph: &PresentationGraph, left: usize, right: usize) -> Ordering {

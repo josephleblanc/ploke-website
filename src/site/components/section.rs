@@ -12,11 +12,10 @@ use crate::{
             bind_graph, paint_routed, route_graph, Anchor, AnchorSide, AnnotationGraph,
             AnnotationItem, AnnotationLink, ConnectorStyle, RouteHint,
         },
-        explanation_graph::{
-            render_explanation_graph_section, render_explanation_summary,
-            EXPLANATION_GRAPH_COMPRESSION,
-        },
         eval_playback::{DemoAnchor, DemoRenderInfo, EvalPlaybackRun},
+        explanation_graph::{
+            render_explanation_graph_section, render_explanation_summary, ExplanationGraphState,
+        },
     },
     site::inspector::{self, InspectorHeader, InspectorPropertyRow},
     ui::chrome::colors,
@@ -220,13 +219,19 @@ pub const HOME_SECTIONS: [HomeSection; 6] = [
     },
 ];
 
-pub fn render_section(buffer: &mut Buffer, area: Rect, section: HomeSection, has_next: bool) {
+pub fn render_section(
+    buffer: &mut Buffer,
+    area: Rect,
+    section: HomeSection,
+    has_next: bool,
+    explanation_state: &ExplanationGraphState,
+) {
     if area.width < 8 || area.height < 6 {
         return;
     }
 
     if section.id == "explanation" {
-        render_explanation_section(buffer, area, section, has_next);
+        render_explanation_section(buffer, area, section, has_next, explanation_state);
         return;
     }
 
@@ -285,6 +290,7 @@ fn render_explanation_section(
     area: Rect,
     section: HomeSection,
     has_next: bool,
+    explanation_state: &ExplanationGraphState,
 ) {
     let content_inset_x = if area.width < 96 { 2 } else { 4 };
     let content_inset_y = 2;
@@ -335,21 +341,9 @@ fn render_explanation_section(
     .wrap(Wrap { trim: true })
     .render(vertical[0], buffer);
 
-    if stacked {
-        let lower = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Length(8), Constraint::Min(10)])
-            .split(vertical[1]);
-        render_explanation_summary(buffer, lower[0]);
-        render_explanation_graph_section(buffer, lower[1], EXPLANATION_GRAPH_COMPRESSION);
-    } else {
-        let lower = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
-            .split(vertical[1]);
-        render_explanation_summary(buffer, lower[0]);
-        render_explanation_graph_section(buffer, lower[1], EXPLANATION_GRAPH_COMPRESSION);
-    }
+    let lower = explanation_lower_layout(vertical[1], stacked);
+    render_explanation_summary(buffer, lower[0], explanation_state);
+    render_explanation_graph_section(buffer, lower[1], explanation_state);
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));
@@ -359,6 +353,46 @@ fn render_explanation_section(
             Style::default().fg(colors::BORDER),
         )))
         .render(Rect::new(area.x, y, area.width, 1), buffer);
+    }
+}
+
+pub fn explanation_graph_area(area: Rect) -> Option<Rect> {
+    if area.width < 8 || area.height < 6 {
+        return None;
+    }
+    let content_inset_x = if area.width < 96 { 2 } else { 4 };
+    let content_inset_y = 2;
+    let content = Rect::new(
+        area.x.saturating_add(content_inset_x),
+        area.y.saturating_add(content_inset_y),
+        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
+        area.height
+            .saturating_sub(content_inset_y.saturating_add(3)),
+    );
+    let stacked = content.width < 110;
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if stacked { 9 } else { 7 }),
+            Constraint::Min(14),
+        ])
+        .split(content);
+    Some(explanation_lower_layout(vertical[1], stacked)[1])
+}
+
+fn explanation_lower_layout(area: Rect, stacked: bool) -> Vec<Rect> {
+    if stacked {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(8), Constraint::Min(10)])
+            .split(area)
+            .to_vec()
+    } else {
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
+            .split(area)
+            .to_vec()
     }
 }
 

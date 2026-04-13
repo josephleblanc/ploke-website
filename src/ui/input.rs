@@ -3,7 +3,9 @@ use std::cell::{Cell, RefCell};
 use ratatui::layout::Rect;
 use ratzilla::event::{KeyEvent, MouseEvent, MouseEventKind};
 
-use crate::site::graph::{self, PrototypeNodeId, UiNodeId};
+use crate::site::graph::{
+    self, DynamicPrototypeNodeId, DynamicPrototypeNodeKind, PrototypeNodeId, UiNodeId,
+};
 
 pub type ElementId = UiNodeId;
 
@@ -14,6 +16,7 @@ impl ElementId {
     pub const FOOTER: Self = Self::FooterNode(graph::FOOTER);
     pub const SECTION_HERO: Self = Self::SectionNode(graph::SECTION_HERO);
     pub const SECTION_DEMO: Self = Self::SectionNode(graph::SECTION_DEMO);
+    pub const SECTION_EXPLANATION: Self = Self::SectionNode(graph::SECTION_EXPLANATION);
     pub const STUDIES: Self = Self::PrototypeNode(PrototypeNodeId::Studies);
     pub const SESSION: Self = Self::PrototypeNode(PrototypeNodeId::Session);
     pub const NAV_PRODUCT: Self = Self::HeaderButtonNode(graph::NAV_PRODUCT);
@@ -25,6 +28,13 @@ impl ElementId {
 
     pub const fn study_card(index: u8) -> Self {
         Self::PrototypeNode(PrototypeNodeId::StudyCard(index))
+    }
+
+    pub const fn explanation_node(index: u8) -> Self {
+        Self::PrototypeNode(PrototypeNodeId::Dynamic(DynamicPrototypeNodeId::new(
+            DynamicPrototypeNodeKind::ExplanationNode,
+            index as u16,
+        )))
     }
 
     pub fn label(self) -> &'static str {
@@ -243,10 +253,23 @@ enum CoordinateMode {
 }
 
 fn region_at(regions: &[InteractiveRegion], x: u16, y: u16) -> Option<ElementId> {
-    regions
-        .iter()
-        .find(|region| region.contains(x, y))
-        .map(|region| region.id)
+    let mut best: Option<(u32, usize, ElementId)> = None;
+    for (index, region) in regions.iter().enumerate() {
+        if !region.contains(x, y) {
+            continue;
+        }
+        let area = u32::from(region.rect.width) * u32::from(region.rect.height);
+        match best {
+            None => best = Some((area, index, region.id)),
+            Some((best_area, best_index, _))
+                if area < best_area || (area == best_area && index > best_index) =>
+            {
+                best = Some((area, index, region.id));
+            }
+            _ => {}
+        }
+    }
+    best.map(|(_, _, id)| id)
 }
 
 fn find_region(regions: &[InteractiveRegion], id: ElementId) -> Option<InteractiveRegion> {
@@ -344,6 +367,48 @@ fn pixel_to_cell(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::graph::{SECTION_DEMO, SECTION_EXPLANATION};
+
+    #[test]
+    fn region_at_prefers_smallest_containing_region() {
+        let regions = vec![
+            InteractiveRegion::new(ElementId::BODY, Rect::new(0, 0, 120, 40)),
+            InteractiveRegion::new(
+                ElementId::SectionNode(SECTION_EXPLANATION),
+                Rect::new(10, 8, 80, 24),
+            ),
+            InteractiveRegion::new(
+                ElementId::PrototypeNode(PrototypeNodeId::StudyCard(0)),
+                Rect::new(24, 16, 3, 3),
+            ),
+        ];
+
+        assert_eq!(
+            region_at(&regions, 25, 17),
+            Some(ElementId::PrototypeNode(PrototypeNodeId::StudyCard(0)))
+        );
+        assert_eq!(
+            region_at(&regions, 15, 10),
+            Some(ElementId::SectionNode(SECTION_EXPLANATION))
+        );
+        assert_eq!(region_at(&regions, 2, 2), Some(ElementId::BODY));
+    }
+
+    #[test]
+    fn region_at_breaks_same_size_ties_by_latest_region() {
+        let regions = vec![
+            InteractiveRegion::new(ElementId::SectionNode(SECTION_DEMO), Rect::new(5, 5, 6, 4)),
+            InteractiveRegion::new(
+                ElementId::SectionNode(SECTION_EXPLANATION),
+                Rect::new(5, 5, 6, 4),
+            ),
+        ];
+
+        assert_eq!(
+            region_at(&regions, 6, 6),
+            Some(ElementId::SectionNode(SECTION_EXPLANATION))
+        );
+    }
 
     #[test]
     fn local_pixel_mapping_uses_surface_bounds() {

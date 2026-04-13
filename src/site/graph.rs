@@ -306,6 +306,32 @@ pub enum PrototypeNodeId {
     Studies,
     Session,
     StudyCard(u8),
+    Dynamic(DynamicPrototypeNodeId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DynamicPrototypeNodeId {
+    kind: DynamicPrototypeNodeKind,
+    slot: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DynamicPrototypeNodeKind {
+    ExplanationNode,
+}
+
+impl DynamicPrototypeNodeId {
+    pub const fn new(kind: DynamicPrototypeNodeKind, slot: u16) -> Self {
+        Self { kind, slot }
+    }
+
+    pub const fn kind(self) -> DynamicPrototypeNodeKind {
+        self.kind
+    }
+
+    pub const fn slot(self) -> u16 {
+        self.slot
+    }
 }
 
 impl UiNode for PrototypeNodeId {
@@ -328,6 +354,7 @@ impl UiNode for PrototypeNodeId {
                 11 => "prototype::study-card::11",
                 _ => "prototype::study-card",
             }),
+            Self::Dynamic(id) => dynamic_node_key(id),
         }
     }
 
@@ -336,8 +363,29 @@ impl UiNode for PrototypeNodeId {
             Self::Studies => "prototype::studies",
             Self::Session => "prototype::session",
             Self::StudyCard(_) => "prototype::study-card",
+            Self::Dynamic(id) => match id.kind {
+                DynamicPrototypeNodeKind::ExplanationNode => "prototype::explanation-node",
+            },
         }
     }
+}
+
+fn dynamic_node_key(id: DynamicPrototypeNodeId) -> NodeKey {
+    let base = match id.kind {
+        DynamicPrototypeNodeKind::ExplanationNode => {
+            NodeKey::static_hash("prototype::explanation-node")
+        }
+    };
+
+    let mut hash = base.0;
+    let bytes = id.slot.to_le_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        hash ^= bytes[index] as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+        index += 1;
+    }
+    NodeKey(hash)
 }
 
 impl From<SiteId> for UiNodeId {

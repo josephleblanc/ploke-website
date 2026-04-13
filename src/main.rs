@@ -658,6 +658,8 @@ fn register_surface_mouse_events(
     let element = surface_element(surface)?;
     let event_element = element.clone();
     let closure = Closure::<dyn FnMut(_)>::new(move |event: WebMouseEvent| {
+        event.prevent_default();
+        event.stop_propagation();
         let rect = event_element.get_bounding_client_rect();
         let event_kind: ratzilla::event::MouseEventKind = event.type_().into();
         let input = ratzilla::event::MouseEvent {
@@ -768,12 +770,12 @@ fn surface_element(surface: SurfaceId) -> io::Result<web_sys::Element> {
 
 #[cfg(target_arch = "wasm32")]
 fn local_event_x(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
-    local_coord(event.client_x() as f64, rect.left(), rect.width())
+    local_event_coord(event.offset_x() as f64, event.client_x() as f64, rect.left(), rect.width())
 }
 
 #[cfg(target_arch = "wasm32")]
 fn local_event_y(event: &WebMouseEvent, rect: &web_sys::DomRect) -> u32 {
-    local_coord(event.client_y() as f64, rect.top(), rect.height())
+    local_event_coord(event.offset_y() as f64, event.client_y() as f64, rect.top(), rect.height())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -784,6 +786,15 @@ fn local_wheel_x(event: &WebWheelEvent, rect: &web_sys::DomRect) -> u16 {
 #[cfg(target_arch = "wasm32")]
 fn local_wheel_y(event: &WebWheelEvent, rect: &web_sys::DomRect) -> u16 {
     local_coord(event.client_y() as f64, rect.top(), rect.height()).min(u32::from(u16::MAX)) as u16
+}
+
+#[cfg(target_arch = "wasm32")]
+fn local_event_coord(offset: f64, client: f64, start: f64, extent: f64) -> u32 {
+    if offset.is_finite() && offset >= 0.0 && offset <= extent.max(0.0) {
+        return offset.floor() as u32;
+    }
+
+    local_coord(client, start, extent)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -819,7 +830,15 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
                 })
                 .transpose()?
                 .unwrap_or(0);
-            snapshot_runtime_inspector(runtime, width, height, target, property)?
+            let explanation_selected_node = parse_optional_explanation_selected_node(args.get(6))?;
+            snapshot_runtime_inspector(
+                runtime,
+                width,
+                height,
+                target,
+                property,
+                explanation_selected_node,
+            )?
         }
         Some("pane") => {
             let width = parse_u16_arg(args.get(2), "width")?;
@@ -827,7 +846,15 @@ fn handle_snapshot_cli(runtime: &mut Runtime, args: &[String]) -> io::Result<boo
             let pane = args
                 .get(4)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing pane id"))?;
-            snapshot_runtime_pane(runtime, width, height, pane, Duration::ZERO)?
+            let explanation_selected_node = parse_optional_explanation_selected_node(args.get(5))?;
+            snapshot_runtime_pane(
+                runtime,
+                width,
+                height,
+                pane,
+                Duration::ZERO,
+                explanation_selected_node,
+            )?
         }
         Some("surface") => {
             let surface = parse_surface_arg(args.get(2))?;
@@ -892,11 +919,21 @@ fn snapshot_runtime_inspector(
     height: u16,
     target: &str,
     property: usize,
+    explanation_selected_node: Option<usize>,
 ) -> io::Result<String> {
     let target = parse_inspector_target(target)?;
+    let viewport = Rect::new(0, 0, width, height);
     match runtime {
         Runtime::Site(site) => {
-            if !site.show_inspector_for_snapshot(target, property) {
+            if target == ElementId::SECTION_EXPLANATION
+                && !site.configure_explanation_snapshot(viewport, explanation_selected_node)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid explanation snapshot state",
+                ));
+            }
+            if !site.show_inspector_for_snapshot_in_viewport(target, property, viewport) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!("target is not inspectable: {}", target.path()),
@@ -921,6 +958,9 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         "header" => ElementId::HEADER,
         "hero" | "section.hero" => ElementId::SECTION_HERO,
         "section.demo" | "demo-section" => ElementId::SECTION_DEMO,
+        "section.explanation" | "explanation-section" | "explanation" => {
+            ElementId::SECTION_EXPLANATION
+        }
         "nav" | "header.nav" => ElementId::HEADER_NAV,
         "footer" => ElementId::FOOTER,
         "product" | "nav.product" => ElementId::NAV_PRODUCT,
@@ -932,7 +972,7 @@ fn parse_inspector_target(target: &str) -> io::Result<ElementId> {
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "unknown inspector target: expected header, hero, section.demo, nav, footer, product, demo, evals, github, license, contact",
+                "unknown inspector target: expected header, hero, section.demo, section.explanation, nav, footer, product, demo, evals, github, license, contact",
             ));
         }
     };
@@ -945,8 +985,28 @@ fn snapshot_runtime_pane(
     height: u16,
     pane_id: &str,
     elapsed: Duration,
+    explanation_selected_node: Option<usize>,
 ) -> io::Result<String> {
     let full_viewport = Rect::new(0, 0, width, height);
+    if pane_id == "explanation" {
+        match runtime {
+            Runtime::Site(site) => {
+                if !site.configure_explanation_snapshot(full_viewport, explanation_selected_node) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid explanation snapshot state",
+                    ));
+                }
+            }
+            Runtime::Prototype(_) if explanation_selected_node.is_some() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "explanation snapshot state is only implemented for the production site runtime",
+                ));
+            }
+            Runtime::Prototype(_) => {}
+        }
+    }
     let rect = runtime.pane_rect(full_viewport, pane_id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -981,10 +1041,23 @@ fn snapshot_runtime_animation(
             elapsed.as_millis()
         ));
         output.push_str(&snapshot_runtime_pane(
-            runtime, width, height, pane_id, *elapsed,
+            runtime, width, height, pane_id, *elapsed, None,
         )?);
     }
     Ok(output)
+}
+
+fn parse_optional_explanation_selected_node(value: Option<&String>) -> io::Result<Option<usize>> {
+    match value.map(String::as_str) {
+        None => Ok(None),
+        Some("none") => Ok(None),
+        Some(value) => value.parse::<usize>().map(Some).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid explanation selected node: expected integer or 'none'",
+            )
+        }),
+    }
 }
 
 fn resolve_runtime_kind(args: &[String]) -> io::Result<RuntimeKind> {
@@ -1220,6 +1293,26 @@ mod tests {
         )
         .unwrap();
         assert_ne!(first, later);
+    }
+
+    #[test]
+    fn explanation_pane_snapshot_supports_selected_node_state() {
+        let mut runtime = Runtime::Site(site::SiteApp::new());
+        let default =
+            snapshot_runtime_pane(&mut runtime, 140, 60, "explanation", Duration::ZERO, None)
+                .unwrap();
+        let selected = snapshot_runtime_pane(
+            &mut runtime,
+            140,
+            60,
+            "explanation",
+            Duration::ZERO,
+            Some(4),
+        )
+        .unwrap();
+
+        assert_ne!(default, selected);
+        assert!(selected.contains("node"));
     }
 
     #[test]
