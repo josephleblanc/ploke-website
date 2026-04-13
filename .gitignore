@@ -15,3 +15,6 @@
 
 # Snapshot and inspector captures under run directories are review scratch, not source.
 /agent-runs/**/*.txt
+
+# scratchpad
+.scratch*

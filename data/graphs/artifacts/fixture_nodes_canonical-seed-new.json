@@ -1,0 +1,51 @@
+{
+  "artifact_id": "seed-new",
+  "generated_at": "2026-04-12",
+  "spec_id": "fixture_nodes_canonical-compact-explanation",
+  "source": {
+    "fixture_id": "fixture_nodes_canonical",
+    "database_path": "/home/brasides/code/ploke-dev/ploke-symlink/tests/backup_dbs/fixture_nodes_canonical_2026-04-01.sqlite",
+    "snapshot_label": "compact explanation"
+  },
+  "seed": {
+    "id": "511ec1c6-b2f8-5876-bc0c-727602ed908b",
+    "label": "new",
+    "kind": "method"
+  },
+  "metrics": {
+    "node_count": 1,
+    "edge_count": 0,
+    "measured_depth": 0,
+    "estimated_width": 1,
+    "max_branching": 0,
+    "density_ratio": 0.0,
+    "final_score": 90.0
+  },
+  "extraction_graph": {
+    "nodes": [
+      {
+        "id": "511ec1c6-b2f8-5876-bc0c-727602ed908b",
+        "label": "new",
+        "kind": "method"
+      }
+    ],
+    "edges": []
+  },
+  "presentation_graph": {
+    "nodes": [
+      {
+        "id": "511ec1c6-b2f8-5876-bc0c-727602ed908b",
+        "label": "new",
+        "kind": "method",
+        "role": "seed"
+      }
+    ],
+    "edges": []
+  },
+  "tags": [
+    "narrow",
+    "medium",
+    "temporary-extractor",
+    "frame-fit"
+  ]
+}

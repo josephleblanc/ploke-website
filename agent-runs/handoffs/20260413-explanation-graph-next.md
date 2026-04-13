@@ -1,115 +1,114 @@
-# Handoff: Explanation Graph Next
+# Handoff: Site Framing Pass
 
 Date: `2026-04-13`
 
 ## Current Objective
 
-Continue the production-site `03 / explanation` section from the new interactive explanation pass, not from the older static-render or pre-inspector state.
+Get the production site into a coherent, finalized framing/layout state before starting an animation-focused pass.
 
-The explanation graph is now:
+The immediate emphasis is no longer input debugging. It is:
 
-- artifact-driven
-- fixed-capacity / no-heap in the runtime layout path
-- parameterized by `compression`, `width_fill`, and `height_fill`
-- wired for dynamic graph-node click targets under the stable explanation section
-- inspectable in the dev/site inspector
-- snapshot-capable in selected-node states for both pane and full-page inspector views
+- stabilize section framing and copy shape
+- make `03 / explanation` and `05 / call to action` read coherently in the page
+- keep the site shippable under time pressure
+- defer deeper interaction/debugging work unless it blocks visible progress
 
 ## Immediate Next Step
 
-Debug the live browser click path for explanation nodes, then fix overlapping selected-edge paint so selected paths read continuously without changing the silhouette.
+Resume with a reframing-focused pass.
 
 Recommended order:
 
-1. debug why explanation-node clicks appear broken in the live multi-surface/browser build even though the app-side click path now passes a direct test
-2. fix selected-edge overlap/paint priority so highlighted ancestry stays continuous through shared segments
-3. retune `width_fill` / `height_fill` once live clicking works again
-4. only after that, decide whether to soften selection color further or add richer node metadata
-
-## Active Files
-
-- [src/site/components/explanation_graph.rs](/home/brasides/code/ploke-dev/src/site/components/explanation_graph.rs)
-- [src/site/components/section.rs](/home/brasides/code/ploke-dev/src/site/components/section.rs)
-- [src/site/pages/home.rs](/home/brasides/code/ploke-dev/src/site/pages/home.rs)
-- [src/site/app.rs](/home/brasides/code/ploke-dev/src/site/app.rs)
-- [src/site/graph.rs](/home/brasides/code/ploke-dev/src/site/graph.rs)
-- [src/main.rs](/home/brasides/code/ploke-dev/src/main.rs)
-- [src/ui/input.rs](/home/brasides/code/ploke-dev/src/ui/input.rs)
-- [docs/site/explanation/next-steps.md](/home/brasides/code/ploke-dev/docs/site/explanation/next-steps.md)
-- [docs/site/explanation/deferred-concepts.md](/home/brasides/code/ploke-dev/docs/site/explanation/deferred-concepts.md)
+1. review the current CTA layout variants from the new stateful snapshots
+2. pick one CTA family to refine instead of keeping 3 equal candidates alive
+3. do a page-level framing pass so `03 / explanation`, `04 / evals`, and `05 / call to action` feel like one story
+4. only after the page feels coherent, start an animation/polish pass
 
 ## Current State
 
-Last committed checkpoints before this uncommitted pass:
+### Explanation
 
-- `343e718` `Add first explanation graph renderer`
-- `852fecc` `Refine explanation graph layout`
-- `8e313e1` `Update explanation graph handoff`
+`03 / explanation` is back in the intended editorial shape:
 
-Current uncommitted work on top of `8e313e1`:
+- the left panel has been restored to the earlier 5-section version
+- the graph pane remains artifact-backed and cathedral-styled
+- the `dev-ui` footer/debug strip remains hidden in normal prod flow
 
-- explanation graph now has explicit state:
-  - `selected_node`
-  - `compression`
-  - `width_fill`
-  - `height_fill`
-- runtime child ids for explanation graph nodes now use a compact dynamic prototype-node path instead of the rejected hardcoded `0..31` match
-- explanation node hit regions are emitted from the current layout
-- `HomePage` stores explanation graph state and consumes node-click targets
-- explanation section now has a minimal inspector surface for:
-  - `compression`
-  - `width_fill`
-  - `height_fill`
-  - selected node cycling/reset
-- snapshot CLI now supports explanation selected-node state:
-  - `cargo run --bin ploke-dev -- snapshot pane 140 60 explanation 4`
-  - `cargo run --bin ploke-dev -- snapshot inspect 140 60 section.explanation 0 4`
-- explanation inspector snapshots now auto-scroll the page to the explanation section
-- site input handling was loosened so non-inspector clicks can flow through to page logic instead of always being consumed by inspector clearing
-- router hit-testing now prefers the smallest containing region, so node hitboxes can win over the larger section/body regions
-- direct test coverage now exists for:
-  - region specificity in `src/ui/input.rs`
-  - explanation pane selected-node snapshot state in `src/main.rs`
-  - app-side explanation-node click selection in `src/site/app.rs`
-- selection routing no longer changes edge geometry; selection is now color-only emphasis on top of stable routing
-- remaining visual bug: selected paths can still look broken through shared segments because later edge paints overwrite highlighted cells
+Key file:
+
+- [src/site/components/explanation_graph.rs](/home/brasides/code/ploke-dev/src/site/components/explanation_graph.rs)
+
+Reference snapshot:
+
+- [explanation-pane.restored-five-sections.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.restored-five-sections.140x60.txt)
+
+Important note:
+
+- the explanation regression to the later 3-bullet summary was real
+- it was not caused by the latest CTA salvage
+- it came from the current `explanation_graph.rs` state already present before this turn
+
+### CTA
+
+`05 / call to action` is now salvageable again:
+
+- CTA inspector plumbing still works
+- CTA layout families are now genuinely different again
+- stateful CTA snapshots now work, so variants can be compared honestly
+
+Key files:
+
+- [src/site/components/section.rs](/home/brasides/code/ploke-dev/src/site/components/section.rs)
+- [src/main.rs](/home/brasides/code/ploke-dev/src/main.rs)
+- [src/site/app.rs](/home/brasides/code/ploke-dev/src/site/app.rs)
+- [src/site/pages/home.rs](/home/brasides/code/ploke-dev/src/site/pages/home.rs)
+
+Current CTA families:
+
+- `menu`
+- `rail`
+- `launcher`
+
+Useful CTA comparison snapshots:
+
+- [cta-pane.layout-menu.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-menu.140x60.txt)
+- [cta-pane.layout-rail.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-rail.140x60.txt)
+- [cta-pane.layout-launcher.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-launcher.140x60.txt)
+- [cta-pane.copy-business-launcher.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.copy-business-launcher.140x60.txt)
+
+Important note:
+
+- the earlier “round3” CTA artifacts were misleading because they only changed inspector-property focus, not actual CTA state values
+- that has now been fixed in the snapshot path
 
 ## Verification Status
 
-Passing:
+Verified this turn:
 
 - `cargo check`
-- `cargo test`
-- `cargo run --bin ploke-dev -- snapshot pane 140 60 explanation`
-- `cargo run --bin ploke-dev -- snapshot pane 140 60 explanation 4`
-- `cargo run --bin ploke-dev -- snapshot inspect 140 60 section.explanation 0 4`
+- explanation pane snapshot after restoring the 5-section summary
+- CTA pane snapshots for real `layout/copy/footer` state values
 
-Latest saved snapshots:
+Latest useful artifacts:
 
-- [explanation-pane.interaction-inspector.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.interaction-inspector.140x60.txt)
-- [explanation-pane.selected-node-4.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.selected-node-4.140x60.txt)
-- [explanation-pane.selected-node-4.color-only.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.selected-node-4.color-only.140x60.txt)
-- [explanation-inspector.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-inspector.140x60.txt)
-- [explanation-inspector.selected-node-4.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-inspector.selected-node-4.140x60.txt)
-
-Older useful snapshots:
-
-- [cathedral-pane.reference.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cathedral-pane.reference.140x60.txt)
-- [explanation-pane.context-tuned-a.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.context-tuned-a.140x60.txt)
+- [explanation-pane.restored-five-sections.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/explanation-pane.restored-five-sections.140x60.txt)
+- [cta-pane.layout-menu.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-menu.140x60.txt)
+- [cta-pane.layout-rail.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-rail.140x60.txt)
+- [cta-pane.layout-launcher.140x60.txt](/home/brasides/code/ploke-dev/agent-runs/eval-playback/20260411-demo-section/cta-pane.layout-launcher.140x60.txt)
 
 ## Known Warnings / Blockers
 
-- live browser/multi-surface explanation-node clicking appears broken again even though the direct app-side click test now passes
-- selected paths can still look disconnected near shared branch segments because edge paint order lets non-selected edges overwrite highlighted cells
-- the occupancy refactor regressed the measured footprint relative to the earlier tuned pass
-  - earlier tuned snapshot: `used 49x21`
-  - current selected/interactor snapshots still show `used 43x15`
-- current runtime layout capacity is still `32` nodes
-- current artifact input is still only `GenericStruct`
+- CTA is compareable again, but not yet “good”
+- explanation summary restore introduced only warning-level cleanup needs:
+  - unused `state` arg in `render_explanation_summary(...)`
+  - dormant artifact metric fields now unused in non-`dev-ui` flow
+- unrelated extractor/artifact worktree changes are still present and were left alone
+- live browser input/debugging remains deferred unless it blocks the framing pass
 
 ## Workflow Rules
 
-- Keep the stable section id / runtime child id split. Do not go back to hardcoded static per-node enum arms.
-- Keep artifact loading simple; performance discipline belongs in the runtime layout/render path.
-- Preserve the cathedral visual reference: spine, diagonals, grouped side branches, low internal label noise.
-- Save review snapshots with `tee` into the run directory before drawing UI conclusions.
+- Do not reopen the browser-input rabbit hole unless it is blocking visible site progress.
+- Prefer page-level framing coherence over adding new controls or new effects.
+- Use pane snapshots to compare section compositions before judging them.
+- Keep CTA variant exploration honest by snapshotting real state values, not just inspector focus.
+- After the framing pass feels coherent, the next dedicated phase should be animation/polish, not more structural churn.
