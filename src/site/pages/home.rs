@@ -15,8 +15,9 @@ use crate::{
         hero_landing::HeroLanding,
         section::{
             cta_property_count, explanation_graph_area, handle_cta_inspector_key,
-            render_cta_inspector, render_demo_inspector, render_demo_section, render_section,
-            section_index, CtaState, DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS,
+            measured_explanation_section_height, render_cta_inspector,
+            render_demo_inspector, render_demo_section, render_section, section_index, CtaState,
+            DemoNoteTuning, DEMO_CONNECTOR_STYLES, DEMO_COPY_OPTIONS,
             DEMO_NOTE_TUNINGS_DEFAULT, HOME_SECTIONS,
         },
     },
@@ -68,15 +69,15 @@ impl HomePage {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect, elapsed: Duration) {
-        let slide_height = slide_height(area);
-        let max_scroll = max_scroll(area, slide_height);
+        let sections = section_layout(area);
+        let max_scroll = max_scroll(area, &sections);
         self.scroll = self.scroll.min(max_scroll);
         let demo_connector_style = self.demo_connector_style();
         render_scrolled_sections(
             frame,
             area,
             self.scroll,
-            slide_height,
+            &sections,
             &mut self.hero,
             &self.eval_playback,
             elapsed,
@@ -98,11 +99,12 @@ impl HomePage {
     ) -> bool {
         match pane_id {
             "body" => {
+                let sections = section_layout(area);
                 render_scrolled_sections_snapshot(
                     frame,
                     area,
                     0,
-                    slide_height(area),
+                    &sections,
                     &self.hero,
                     &self.eval_playback,
                     elapsed,
@@ -150,7 +152,8 @@ impl HomePage {
     }
 
     pub fn active_section(&self, body: Rect) -> &'static str {
-        let index = active_section_index(self.scroll, body, slide_height(body));
+        let sections = section_layout(body);
+        let index = active_section_index(self.scroll, body, &sections);
         HOME_SECTIONS
             .get(index)
             .map(|section| section.id)
@@ -162,7 +165,7 @@ impl HomePage {
     }
 
     pub fn max_scroll(&self, body: Rect) -> u16 {
-        max_scroll(body, slide_height(body))
+        max_scroll(body, &section_layout(body))
     }
 
     pub fn handle_input(&mut self, event: InputEvent, target: Option<ElementId>) {
@@ -217,14 +220,14 @@ impl HomePage {
         body: Rect,
         out: &mut Vec<InteractiveRegion>,
     ) {
-        let slide_height = slide_height(body);
-        if let Some(hero_rect) = visible_section_rect(body, self.scroll, 0, slide_height) {
+        let sections = section_layout(body);
+        if let Some(hero_rect) = visible_section_rect(body, self.scroll, 0, &sections) {
             out.push(InteractiveRegion::new(ElementId::SECTION_HERO, hero_rect).focusable());
         }
-        if let Some(demo_rect) = visible_section_rect(body, self.scroll, 1, slide_height) {
+        if let Some(demo_rect) = visible_section_rect(body, self.scroll, 1, &sections) {
             out.push(InteractiveRegion::new(ElementId::SECTION_DEMO, demo_rect).focusable());
         }
-        if let Some(explanation_rect) = visible_section_rect(body, self.scroll, 2, slide_height) {
+        if let Some(explanation_rect) = visible_section_rect(body, self.scroll, 2, &sections) {
             out.push(
                 InteractiveRegion::new(ElementId::SECTION_EXPLANATION, explanation_rect)
                     .focusable(),
@@ -233,7 +236,7 @@ impl HomePage {
                 collect_explanation_graph_regions(graph_rect, &self.explanation_graph, out);
             }
         }
-        if let Some(cta_rect) = visible_section_rect(body, self.scroll, 4, slide_height) {
+        if let Some(cta_rect) = visible_section_rect(body, self.scroll, 4, &sections) {
             out.push(InteractiveRegion::new(ElementId::SECTION_CTA, cta_rect).focusable());
         }
     }
@@ -294,10 +297,31 @@ impl HomePage {
         let Some(index) = section_index(section_id) else {
             return false;
         };
-        let slide_height = slide_height(body);
-        self.scroll = (index as u16)
-            .saturating_mul(slide_height)
-            .min(max_scroll(body, slide_height));
+        let sections = section_layout(body);
+        self.scroll = sections
+            .offsets
+            .get(index)
+            .copied()
+            .unwrap_or(0)
+            .min(max_scroll(body, &sections));
+        true
+    }
+
+    pub fn set_cta_state(
+        &mut self,
+        layout_variant: Option<u16>,
+        copy_variant: Option<u16>,
+        footer_variant: Option<u16>,
+    ) -> bool {
+        if let Some(layout_variant) = layout_variant {
+            self.cta.layout_variant = layout_variant;
+        }
+        if let Some(copy_variant) = copy_variant {
+            self.cta.copy_variant = copy_variant;
+        }
+        if let Some(footer_variant) = footer_variant {
+            self.cta.footer_variant = footer_variant;
+        }
         true
     }
 
@@ -473,7 +497,7 @@ fn render_scrolled_sections(
     frame: &mut Frame,
     area: Rect,
     scroll: u16,
-    slide_height: u16,
+    sections: &SectionLayout,
     hero: &mut HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
@@ -484,12 +508,13 @@ fn render_scrolled_sections(
     explanation_graph: &ExplanationGraphState,
     cta: &CtaState,
 ) {
-    let document_height = document_height(slide_height);
+    let document_height = document_height(sections);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
 
     for (index, section) in HOME_SECTIONS.iter().enumerate() {
-        let top = index as u16 * slide_height;
-        let rect = Rect::new(0, top, area.width, slide_height);
+        let top = sections.offsets.get(index).copied().unwrap_or(0);
+        let height = sections.heights.get(index).copied().unwrap_or(0);
+        let rect = Rect::new(0, top, area.width, height);
         if section.id == "hero" {
             hero.render(&mut document, rect, elapsed);
         } else if section.id == "demo" {
@@ -523,7 +548,7 @@ fn render_scrolled_sections_snapshot(
     frame: &mut Frame,
     area: Rect,
     scroll: u16,
-    slide_height: u16,
+    sections: &SectionLayout,
     hero: &HeroLanding,
     eval_playback: &EvalPlaybackRun,
     elapsed: Duration,
@@ -534,12 +559,13 @@ fn render_scrolled_sections_snapshot(
     explanation_graph: &ExplanationGraphState,
     cta: &CtaState,
 ) {
-    let document_height = document_height(slide_height);
+    let document_height = document_height(sections);
     let mut document = Buffer::empty(Rect::new(0, 0, area.width, document_height));
 
     for (index, section) in HOME_SECTIONS.iter().enumerate() {
-        let top = index as u16 * slide_height;
-        let rect = Rect::new(0, top, area.width, slide_height);
+        let top = sections.offsets.get(index).copied().unwrap_or(0);
+        let height = sections.heights.get(index).copied().unwrap_or(0);
+        let rect = Rect::new(0, top, area.width, height);
         if section.id == "hero" {
             hero.render_snapshot(&mut document, rect, elapsed);
         } else if section.id == "demo" {
@@ -569,27 +595,67 @@ fn render_scrolled_sections_snapshot(
     blit_scrolled(&document, area, scroll, frame.buffer_mut());
 }
 
-fn slide_height(area: Rect) -> u16 {
-    area.height.max(16)
+struct SectionLayout {
+    heights: Vec<u16>,
+    offsets: Vec<u16>,
+    total_height: u16,
 }
 
-fn document_height(slide_height: u16) -> u16 {
-    slide_height.saturating_mul(HOME_SECTIONS.len() as u16)
+fn section_layout(area: Rect) -> SectionLayout {
+    let base = area.height.max(16);
+    let heights = HOME_SECTIONS
+        .iter()
+        .map(|section| section_height(section.id, area, base))
+        .collect::<Vec<_>>();
+    let mut total_height = 0u16;
+    let mut offsets = Vec::with_capacity(heights.len());
+    for height in &heights {
+        offsets.push(total_height);
+        total_height = total_height.saturating_add(*height);
+    }
+    SectionLayout {
+        heights,
+        offsets,
+        total_height,
+    }
 }
 
-fn max_scroll(area: Rect, slide_height: u16) -> u16 {
-    document_height(slide_height).saturating_sub(area.height)
+fn section_height(section_id: &str, area: Rect, base: u16) -> u16 {
+    fn clamp_section_height(value: u16, min: u16, base: u16) -> u16 {
+        if base <= min {
+            base
+        } else {
+            value.clamp(min, base)
+        }
+    }
+
+    match section_id {
+        "hero" => base,
+        "demo" => clamp_section_height(base.saturating_sub(base / 4), 30, base),
+        "explanation" => measured_explanation_section_height(area),
+        "evals" => base,
+        "cta" => clamp_section_height((base / 3).saturating_add(12), 22, base),
+        _ => base,
+    }
 }
 
-fn active_section_index(scroll: u16, viewport: Rect, slide_height: u16) -> usize {
-    if slide_height == 0 || viewport.height == 0 {
+fn document_height(sections: &SectionLayout) -> u16 {
+    sections.total_height
+}
+
+fn max_scroll(area: Rect, sections: &SectionLayout) -> u16 {
+    document_height(sections).saturating_sub(area.height)
+}
+
+fn active_section_index(scroll: u16, viewport: Rect, sections: &SectionLayout) -> usize {
+    if viewport.height == 0 {
         return 0;
     }
     let mut best_index = 0usize;
     let mut best_overlap = 0u16;
 
     for index in 0..HOME_SECTIONS.len() {
-        if let Some(rect) = visible_section_rect(viewport, scroll, index, slide_height) {
+        if let Some(rect) = visible_section_rect(viewport, scroll, index, sections) {
             if rect.height > best_overlap {
                 best_overlap = rect.height;
                 best_index = index;
@@ -641,10 +707,11 @@ fn visible_section_rect(
     viewport: Rect,
     scroll: u16,
     index: usize,
-    slide_height: u16,
+    sections: &SectionLayout,
 ) -> Option<Rect> {
-    let section_top = index as i32 * slide_height as i32 - scroll as i32;
-    let section_bottom = section_top + slide_height as i32;
+    let section_top = sections.offsets.get(index).copied()? as i32 - scroll as i32;
+    let section_height = sections.heights.get(index).copied()? as i32;
+    let section_bottom = section_top + section_height;
     let viewport_top = 0i32;
     let viewport_bottom = viewport.height as i32;
 
@@ -664,26 +731,26 @@ fn visible_section_rect(
 
 #[cfg(test)]
 mod tests {
-    use super::{active_section_index, visible_section_rect};
+    use super::{active_section_index, section_layout, visible_section_rect};
     use ratatui::layout::Rect;
 
     #[test]
     fn active_section_prefers_largest_visible_overlap() {
         let viewport = Rect::new(0, 0, 120, 40);
-        let slide_height = 40;
+        let sections = section_layout(viewport);
 
-        assert_eq!(active_section_index(0, viewport, slide_height), 0);
-        assert_eq!(active_section_index(39, viewport, slide_height), 1);
-        assert_eq!(active_section_index(40, viewport, slide_height), 1);
+        assert_eq!(active_section_index(0, viewport, &sections), 0);
+        assert_eq!(active_section_index(39, viewport, &sections), 1);
+        assert_eq!(active_section_index(40, viewport, &sections), 1);
     }
 
     #[test]
     fn visible_section_rect_clips_to_viewport() {
         let viewport = Rect::new(10, 5, 120, 40);
-        let slide_height = 40;
+        let sections = section_layout(viewport);
 
-        let hero = visible_section_rect(viewport, 10, 0, slide_height).expect("hero visible");
-        let demo = visible_section_rect(viewport, 10, 1, slide_height).expect("demo visible");
+        let hero = visible_section_rect(viewport, 10, 0, &sections).expect("hero visible");
+        let demo = visible_section_rect(viewport, 10, 1, &sections).expect("demo visible");
 
         assert_eq!(hero.y, 5);
         assert_eq!(hero.height, 30);

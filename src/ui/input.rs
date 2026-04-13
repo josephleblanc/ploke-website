@@ -369,6 +369,25 @@ fn pixel_to_cell(
 mod tests {
     use super::*;
     use crate::site::graph::{SECTION_DEMO, SECTION_EXPLANATION};
+    use ratzilla::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    #[derive(Default)]
+    struct TestTarget {
+        regions: Vec<InteractiveRegion>,
+        last_target: Option<ElementId>,
+        event_count: usize,
+    }
+
+    impl InputTarget for TestTarget {
+        fn collect_interactive_regions(&self, _viewport: Rect, out: &mut Vec<InteractiveRegion>) {
+            out.extend(self.regions.iter().copied());
+        }
+
+        fn handle_input(&mut self, _event: InputEvent, target: Option<ElementId>) {
+            self.last_target = target;
+            self.event_count += 1;
+        }
+    }
 
     #[test]
     fn region_at_prefers_smallest_containing_region() {
@@ -428,5 +447,65 @@ mod tests {
             terminal_position(viewport, 99, 99, CoordinateMode::LocalCells),
             (11, 2)
         );
+    }
+
+    #[test]
+    fn handle_input_in_pixels_ignores_mouse_when_viewport_is_zero() {
+        let router = InputRouter::new();
+        let mut target = TestTarget {
+            regions: vec![InteractiveRegion::new(ElementId::BODY, Rect::new(0, 0, 20, 10))
+                .focusable()
+                .primary()],
+            ..Default::default()
+        };
+
+        router.handle_input_in_pixels(
+            &mut target,
+            Rect::default(),
+            InputEvent::Mouse(MouseEvent {
+                button: MouseButton::Left,
+                event: MouseEventKind::Pressed,
+                x: 5,
+                y: 5,
+                ctrl: false,
+                alt: false,
+                shift: false,
+            }),
+            200.0,
+            100.0,
+        );
+
+        assert_eq!(target.event_count, 0);
+        assert_eq!(target.last_target, None);
+    }
+
+    #[test]
+    fn handle_input_in_pixels_routes_mouse_when_viewport_is_initialized() {
+        let router = InputRouter::new();
+        let mut target = TestTarget {
+            regions: vec![InteractiveRegion::new(ElementId::BODY, Rect::new(0, 0, 20, 10))
+                .focusable()
+                .primary()],
+            ..Default::default()
+        };
+
+        router.handle_input_in_pixels(
+            &mut target,
+            Rect::new(0, 0, 20, 10),
+            InputEvent::Mouse(MouseEvent {
+                button: MouseButton::Left,
+                event: MouseEventKind::Pressed,
+                x: 5,
+                y: 5,
+                ctrl: false,
+                alt: false,
+                shift: false,
+            }),
+            200.0,
+            100.0,
+        );
+
+        assert_eq!(target.event_count, 1);
+        assert_eq!(target.last_target, Some(ElementId::BODY));
     }
 }

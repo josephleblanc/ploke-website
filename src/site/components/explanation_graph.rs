@@ -24,8 +24,8 @@ use crate::{
 };
 
 pub const EXPLANATION_GRAPH_COMPRESSION: f32 = 0.42;
-pub const EXPLANATION_GRAPH_WIDTH_FILL: f32 = 0.76;
-pub const EXPLANATION_GRAPH_HEIGHT_FILL: f32 = 0.72;
+pub const EXPLANATION_GRAPH_WIDTH_FILL: f32 = 0.88;
+pub const EXPLANATION_GRAPH_HEIGHT_FILL: f32 = 0.84;
 
 const GENERIC_STRUCT_ARTIFACT_JSON: &str = include_str!(
     "../../../data/graphs/artifacts/fixture_nodes_canonical-candidate-genericstruct.json"
@@ -36,12 +36,6 @@ const DEFAULT_HORIZONTAL_GAP: u16 = 1;
 const DEFAULT_VERTICAL_GAP: u16 = 2;
 const MAX_HORIZONTAL_GAP: u16 = 18;
 const MAX_VERTICAL_GAP: u16 = 16;
-
-const EXPLANATION_BULLETS: [&str; 3] = [
-    "Graph-guided retrieval narrows the search space before the model starts stuffing prompts with raw files.",
-    "Rust-native parsing keeps the graph tied to real items, relationships, visibility, and module structure.",
-    "The same substrate can later support stronger checks, security review, and verification-oriented tooling.",
-];
 
 #[derive(Clone, Copy, Debug)]
 pub struct ExplanationGraphParams {
@@ -119,7 +113,11 @@ pub fn render_explanation_graph_section(
     paint_measurement_footer(buffer, inner, artifact, &layout);
 }
 
-pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &ExplanationGraphState) {
+pub fn render_explanation_summary(
+    buffer: &mut Buffer,
+    area: Rect,
+    _state: &ExplanationGraphState,
+) {
     if area.width < 24 || area.height < 8 {
         return;
     }
@@ -127,16 +125,11 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &Expla
     if area.width < 20 || area.height < 8 {
         return;
     }
-
     let artifact = graph_artifact();
-    let selected_label = state
-        .selected_node
-        .and_then(|index| artifact.presentation_graph.nodes.get(index))
-        .map(|node| compact_name(&node.label))
-        .unwrap_or("none");
+
     let top = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(5), Constraint::Min(9)])
+        .constraints([Constraint::Length(3), Constraint::Min(9)])
         .split(area);
 
     Paragraph::new(Text::from(vec![
@@ -147,53 +140,91 @@ pub fn render_explanation_summary(buffer: &mut Buffer, area: Rect, state: &Expla
                 Style::default().fg(colors::TEXT),
             ),
         ]),
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled("artifact ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                artifact.seed.label.as_str(),
-                Style::default()
-                    .fg(colors::TEXT)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::from(Span::styled(
-            "This bounded artifact is the concrete graph behind the explanation cards below.",
-            Style::default().fg(colors::MUTED),
-        )),
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled("selected ", Style::default().fg(colors::ACCENT)),
-            Span::styled(selected_label, Style::default().fg(colors::MUTED)),
-        ]),
-        Line::from(vec![
-            Span::styled("shape ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                format!(
-                    "{} nodes  {} edges  depth {}  width {}",
-                    artifact.metrics.node_count,
-                    artifact.metrics.edge_count,
-                    artifact.metrics.measured_depth,
-                    artifact.metrics.estimated_width
-                ),
-                Style::default().fg(colors::MUTED),
-            ),
-        ]),
     ]))
     .wrap(Wrap { trim: true })
     .render(top[0], buffer);
 
-    let mut lines = Vec::new();
-    for bullet in EXPLANATION_BULLETS {
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(7),
+            Constraint::Length(7),
+            Constraint::Length(7),
+            Constraint::Length(7),
+            Constraint::Length(7),
+        ])
+        .split(top[1]);
+
+    render_summary_section(
+        buffer,
+        sections[0],
+        "Target the right neighborhood",
+        "Ploke resolves code items first, then expands through nearby structure.",
+        Some("fewer blind retries on large Rust codebases"),
+    );
+    render_summary_section(
+        buffer,
+        sections[1],
+        "Built from Rust semantics",
+        "The graph is built from Rust syntax and item identity.",
+        Some("functions, structs, traits, impls, modules, visibility"),
+    );
+    render_summary_section(
+        buffer,
+        sections[2],
+        "Hybrid retrieval, not one bet",
+        "Ploke can mix graph structure with multiple retrieval modes.",
+        Some("semantic search for intent, lexical search for exact terms"),
+    );
+    render_summary_section(
+        buffer,
+        sections[3],
+        "Make edits easier to audit",
+        "The same structure that improves retrieval also makes later changes easier to justify.",
+        Some("neighboring items and containers stay attached to the edit path"),
+    );
+    render_summary_section(
+        buffer,
+        sections[4],
+        "Build toward stronger analysis",
+        "This graph substrate can support later verification and security-oriented workflows.",
+        Some("formal verification, CVE review, bounded structural checks"),
+    );
+}
+
+fn render_summary_section(
+    buffer: &mut Buffer,
+    area: Rect,
+    title: &str,
+    body: &str,
+    bullet: Option<&str>,
+) {
+    if area.width < 20 || area.height < 4 {
+        return;
+    }
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            title,
+            Style::default()
+                .fg(colors::TEXT)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(body, Style::default().fg(colors::TEXT))),
+    ];
+
+    if let Some(bullet) = bullet {
         lines.push(Line::from(vec![
             Span::styled("• ", Style::default().fg(colors::ACCENT)),
             Span::styled(bullet, Style::default().fg(colors::TEXT)),
         ]));
-        lines.push(Line::raw(""));
     }
+
+    lines.push(Line::raw(""));
+
     Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: true })
-        .render(top[1], buffer);
+        .render(area, buffer);
 }
 
 pub fn render_explanation_inspector(
@@ -480,8 +511,10 @@ fn build_cathedral_layout(
 
     let available_width = area.width.saturating_sub(4).max(1);
     let available_height = area.height.saturating_sub(4).max(1);
-    let target_width = ((available_width as f32) * params.width_fill).round() as u16;
-    let target_height = ((available_height as f32) * params.height_fill).round() as u16;
+    let bounded_width = available_width.saturating_sub(4).max(available_width.min(24));
+    let bounded_height = available_height.saturating_sub(2).max(available_height.min(12));
+    let target_width = ((bounded_width as f32) * params.width_fill).round() as u16;
+    let target_height = ((bounded_height as f32) * params.height_fill).round() as u16;
     let target_width = target_width.clamp(available_width.min(8), available_width);
     let target_height = target_height.clamp(available_height.min(6), available_height);
     let branch_gap_fit = if branch_slots == 0 {
@@ -620,17 +653,65 @@ fn build_cathedral_layout(
         }
     }
 
+    let centered = center_layout_positions(positions, node_count, area, min_x, max_x, min_y, max_y);
+
     Some(GraphLayout {
-        positions,
+        positions: centered.positions,
         spine,
         on_spine,
         parent,
         root,
         node_count,
-        used_width: max_x.saturating_sub(min_x).saturating_add(1),
-        used_height: max_y.saturating_sub(min_y).saturating_add(1),
+        used_width: centered.used_width,
+        used_height: centered.used_height,
         params,
     })
+}
+
+struct CenteredLayout {
+    positions: [PositionedNode; MAX_GRAPH_NODES],
+    used_width: u16,
+    used_height: u16,
+}
+
+fn center_layout_positions(
+    mut positions: [PositionedNode; MAX_GRAPH_NODES],
+    node_count: usize,
+    area: Rect,
+    min_x: u16,
+    max_x: u16,
+    min_y: u16,
+    max_y: u16,
+) -> CenteredLayout {
+    let used_width = max_x.saturating_sub(min_x).saturating_add(1);
+    let used_height = max_y.saturating_sub(min_y).saturating_add(1);
+    let target_min_x = area
+        .x
+        .saturating_add(area.width.saturating_sub(used_width) / 2);
+    let target_min_y = area
+        .y
+        .saturating_add(area.height.saturating_sub(used_height) / 2);
+    let dx = i32::from(target_min_x) - i32::from(min_x);
+    let dy = i32::from(target_min_y) - i32::from(min_y);
+
+    for position in positions.iter_mut().take(node_count) {
+        position.x = clamp_i32(
+            i32::from(position.x) + dx,
+            i32::from(area.x.saturating_add(1)),
+            i32::from(area.x.saturating_add(area.width.saturating_sub(2))),
+        ) as u16;
+        position.y = clamp_i32(
+            i32::from(position.y) + dy,
+            i32::from(area.y.saturating_add(1)),
+            i32::from(area.y.saturating_add(area.height.saturating_sub(2))),
+        ) as u16;
+    }
+
+    CenteredLayout {
+        positions,
+        used_width,
+        used_height,
+    }
 }
 
 pub fn collect_explanation_graph_regions(
@@ -1339,5 +1420,9 @@ fn kind_rank(node: &PresentationNode) -> u8 {
 }
 
 fn clamp_i16(value: i16, min: i16, max: i16) -> i16 {
+    value.clamp(min, max)
+}
+
+fn clamp_i32(value: i32, min: i32, max: i32) -> i32 {
     value.clamp(min, max)
 }

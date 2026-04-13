@@ -152,7 +152,7 @@ impl SiteApp {
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "unknown site pane id: expected header, body, footer, hero, demo, explanation, evals, cta, more-info",
+                    "unknown site pane id: expected header, body, footer, hero, demo, explanation, evals, cta",
                 ));
             }
         }
@@ -264,6 +264,22 @@ impl SiteApp {
         let scrolled = self.home.scroll_to_section("explanation", layout.body);
         let selected = self.home.set_explanation_selected_node(selected_node);
         scrolled && selected
+    }
+
+    pub fn configure_cta_snapshot(
+        &mut self,
+        viewport: Rect,
+        layout_variant: Option<u16>,
+        copy_variant: Option<u16>,
+        footer_variant: Option<u16>,
+    ) -> bool {
+        let layout = self.shell.layout(viewport);
+        self.last_body_area = layout.body;
+        let scrolled = self.home.scroll_to_section("cta", layout.body);
+        let configured = self
+            .home
+            .set_cta_state(layout_variant, copy_variant, footer_variant);
+        scrolled && configured
     }
 
     pub fn show_inspector_for_snapshot_in_viewport(
@@ -457,9 +473,12 @@ impl Default for SiteApp {
 #[cfg(test)]
 mod tests {
     use super::SiteApp;
+    use crate::site::SurfaceId;
+    use crate::ui::snapshot::snapshot_frame;
     use crate::ui::input::{ElementId, InputEvent};
     use ratatui::layout::Rect;
-    use ratzilla::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratzilla::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
+    use std::time::Duration;
 
     #[test]
     fn explanation_node_click_updates_selected_node() {
@@ -489,5 +508,57 @@ mod tests {
         );
 
         assert_eq!(site.explanation_selected_node(), Some(0));
+    }
+
+    #[test]
+    fn body_surface_regions_exist_without_prior_scroll_or_render() {
+        let viewport = Rect::new(0, 0, 140, 54);
+        let site = SiteApp::new();
+        let mut regions = Vec::new();
+
+        site.collect_surface_interactive_regions(SurfaceId::Body, viewport, &mut regions);
+
+        assert!(regions.iter().any(|region| region.id == ElementId::BODY));
+        assert!(regions
+            .iter()
+            .any(|region| region.id == ElementId::SECTION_HERO));
+    }
+
+    #[test]
+    fn multi_surface_render_survives_scroll_on_small_body_viewport() {
+        let mut site = SiteApp::new();
+        let body = Rect::new(0, 0, 140, 28);
+
+        snapshot_frame(body.width, body.height, |frame| {
+            site.render_surface(SurfaceId::Body, frame, Duration::ZERO);
+        })
+        .expect("initial body render");
+
+        for _ in 0..6 {
+            site.handle_input(
+                InputEvent::Key(ratzilla::event::KeyEvent {
+                    code: KeyCode::PageDown,
+                    ctrl: false,
+                    alt: false,
+                    shift: false,
+                }),
+                Some(ElementId::BODY),
+            );
+        }
+
+        snapshot_frame(body.width, body.height, |frame| {
+            site.render_surface(SurfaceId::Body, frame, Duration::ZERO);
+        })
+        .expect("scrolled body render");
+
+        snapshot_frame(140, 8, |frame| {
+            site.render_surface(SurfaceId::Header, frame, Duration::ZERO);
+        })
+        .expect("header render after scroll");
+
+        snapshot_frame(140, 6, |frame| {
+            site.render_surface(SurfaceId::Footer, frame, Duration::ZERO);
+        })
+        .expect("footer render after scroll");
     }
 }

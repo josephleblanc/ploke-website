@@ -1,6 +1,6 @@
 use ratatui::{
     buffer::Buffer,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Widget, Wrap},
@@ -47,6 +47,7 @@ pub struct DemoCallout {
 struct DemoCalloutLayout {
     rect: Rect,
     anchor: Anchor,
+    show_body: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -78,8 +79,17 @@ pub struct CtaState {
 impl Default for CtaState {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "dev-ui")]
+            layout_variant: 2,
+            #[cfg(not(feature = "dev-ui"))]
             layout_variant: 0,
+            #[cfg(feature = "dev-ui")]
+            copy_variant: 2,
+            #[cfg(not(feature = "dev-ui"))]
             copy_variant: 0,
+            #[cfg(feature = "dev-ui")]
+            footer_variant: 1,
+            #[cfg(not(feature = "dev-ui"))]
             footer_variant: 0,
         }
     }
@@ -197,7 +207,7 @@ pub fn demo_copy(index: u16) -> DemoCopy {
     DEMO_COPY_OPTIONS[index as usize % DEMO_COPY_OPTIONS.len()]
 }
 
-pub const HOME_SECTIONS: [HomeSection; 6] = [
+pub const HOME_SECTIONS: [HomeSection; 5] = [
     HomeSection {
         id: "hero",
         eyebrow: "01 / hero landing",
@@ -225,14 +235,8 @@ pub const HOME_SECTIONS: [HomeSection; 6] = [
     HomeSection {
         id: "cta",
         eyebrow: "05 / call to action",
-        title: "Pick the next path without breaking the flow.",
-        role: "Open source code, technical writing, or a direct commercial conversation.",
-    },
-    HomeSection {
-        id: "more-info",
-        eyebrow: "06 / more info",
-        title: "Leave room for supporting material.",
-        role: "Licensing, architecture notes, benchmarks, FAQ, or investor-facing context.",
+        title: "Choose the next step.",
+        role: "Source, notes, or direct contact.",
     },
 ];
 
@@ -314,7 +318,6 @@ struct CtaRoute {
     label: &'static str,
     title: &'static str,
     body: &'static str,
-    audience: &'static str,
     action: &'static str,
 }
 
@@ -326,83 +329,80 @@ struct CtaCopySet {
 
 const CTA_COPY_SETS: [CtaCopySet; 3] = [
     CtaCopySet {
-        kicker: "Choose the path that matches how you want to evaluate Ploke.",
+        kicker: "Pick one path.",
         routes: [
             CtaRoute {
-                label: "01 / github",
-                title: "See the repo.",
-                body: "Read the code, current rough edges, and what is actually implemented today.",
-                audience: "engineers",
-                action: "Browse source, issues, and recent work.",
+                label: "github",
+                title: "Repo",
+                body: "Code, issues, state.",
+                action: "browse source",
             },
             CtaRoute {
-                label: "02 / blog",
-                title: "Read the design notes.",
-                body: "Follow the technical argument, tradeoffs, and why the graph-first substrate matters.",
-                audience: "technical readers",
-                action: "Go deeper on the product reasoning.",
+                label: "blog",
+                title: "Notes",
+                body: "Design, tradeoffs.",
+                action: "read notes",
             },
             CtaRoute {
-                label: "03 / contact",
-                title: "Talk licensing.",
-                body: "If you are evaluating Ploke for real use, start the direct conversation instead of guessing from a landing page.",
-                audience: "commercial teams",
-                action: "Open a licensing or partnership conversation.",
-            },
-        ],
-    },
-    CtaCopySet {
-        kicker: "Three exits: inspect the code, inspect the argument, or talk directly.",
-        routes: [
-            CtaRoute {
-                label: "01 / github",
-                title: "Code first.",
-                body: "Best if you want to validate the Rust, graph tooling, and current repo shape yourself.",
-                audience: "builders",
-                action: "Jump into the repository.",
-            },
-            CtaRoute {
-                label: "02 / blog",
-                title: "Argument first.",
-                body: "Best if you want the architecture notes, design constraints, and tradeoff discussion in prose.",
-                audience: "research-minded readers",
-                action: "Read the longer technical writing.",
-            },
-            CtaRoute {
-                label: "03 / contact",
-                title: "Conversation first.",
-                body: "Best if you are already thinking about fit, licensing, or how this would land in a real team.",
-                audience: "buyers and partners",
-                action: "Reach out directly.",
-            },
-        ],
-    },
-    CtaCopySet {
-        kicker: "Don’t trap the reader here. Give them the next move and get out of the way.",
-        routes: [
-            CtaRoute {
-                label: "01 / github",
-                title: "GitHub",
-                body: "The fastest way to tell whether the project is real.",
-                audience: "open source readers",
-                action: "Read the repo.",
-            },
-            CtaRoute {
-                label: "02 / blog",
-                title: "Blog",
-                body: "The fastest way to get the longer product and technical story.",
-                audience: "people who want context",
-                action: "Read the writing.",
-            },
-            CtaRoute {
-                label: "03 / contact",
+                label: "contact",
                 title: "Contact",
-                body: "The fastest way to talk about licensing or serious use.",
-                audience: "commercial users",
-                action: "Start the conversation.",
+                body: "Licensing, fit.",
+                action: "start contact",
             },
         ],
     },
+    CtaCopySet {
+        kicker: "Source, notes, terms.",
+        routes: [
+            CtaRoute {
+                label: "github",
+                title: "Implementation",
+                body: "Source and issue trail.",
+                action: "inspect the repo",
+            },
+            CtaRoute {
+                label: "blog",
+                title: "Rationale",
+                body: "Why the graph exists.",
+                action: "read rationale",
+            },
+            CtaRoute {
+                label: "contact",
+                title: "Terms",
+                body: "Commercial use.",
+                action: "talk terms",
+            },
+        ],
+    },
+    CtaCopySet {
+        kicker: "Open source first.",
+        routes: [
+            CtaRoute {
+                label: "github",
+                title: "Source",
+                body: "Judge the code directly.",
+                action: "read source",
+            },
+            CtaRoute {
+                label: "blog",
+                title: "Story",
+                body: "Read the why.",
+                action: "read story",
+            },
+            CtaRoute {
+                label: "contact",
+                title: "Business",
+                body: "Pricing or fit?",
+                action: "contact",
+            },
+        ],
+    },
+];
+
+const CTA_CLOSING_CLAIM: [&str; 3] = [
+    "Ploke is open source first.",
+    "Start by judging the code and the reasoning directly.",
+    "Licensing and contact details should stay easy to find without turning the close into a sales panel.",
 ];
 
 fn render_cta_section(
@@ -426,89 +426,21 @@ fn render_cta_section(
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(if stacked { 10 } else { 8 }),
-            Constraint::Min(18),
+            Constraint::Length(if stacked { 8 } else { 7 }),
+            Constraint::Length(if stacked { 6 } else { 5 }),
+            Constraint::Length(if stacked { 16 } else { 8 }),
+            Constraint::Length(2),
         ])
         .split(content);
 
-    Paragraph::new(Text::from(vec![
-        Line::from(vec![Span::styled(
-            section.eyebrow,
-            Style::default()
-                .fg(colors::ACCENT)
-                .add_modifier(Modifier::BOLD),
-        )]),
-        Line::raw(""),
-        Line::from(vec![Span::styled(
-            section.title,
-            Style::default()
-                .fg(colors::TEXT)
-                .add_modifier(Modifier::BOLD),
-        )]),
-        Line::from(vec![Span::styled(
-            section.role,
-            Style::default().fg(colors::MUTED),
-        )]),
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled("next ", Style::default().fg(colors::ACCENT)),
-            Span::styled(
-                cta_copy_set(state).kicker,
-                Style::default().fg(colors::TEXT),
-            ),
-        ]),
-    ]))
-    .wrap(Wrap { trim: true })
-    .render(vertical[0], buffer);
-
-    let lower = if stacked || cta_layout_variant(state) == 1 {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(8),
-                Constraint::Length(8),
-                Constraint::Length(8),
-                Constraint::Min(3),
-            ])
-            .split(vertical[1])
-            .to_vec()
-    } else if cta_layout_variant(state) == 2 {
-        let rows = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(11),
-                Constraint::Length(11),
-                Constraint::Min(3),
-            ])
-            .split(vertical[1]);
-        let top = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(rows[0]);
-        vec![top[0], top[1], rows[1], rows[2]]
-    } else {
-        let rows = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(14), Constraint::Length(4)])
-            .split(vertical[1]);
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Percentage(33),
-                Constraint::Percentage(34),
-                Constraint::Percentage(33),
-            ])
-            .split(rows[0]);
-        vec![cols[0], cols[1], cols[2], rows[1]]
-    };
-
-    for (route, rect) in cta_copy_set(state).routes.iter().zip(lower.iter().take(3)) {
-        render_cta_route(buffer, *rect, *route);
+    render_cta_intro(buffer, vertical[0], section, cta_copy_set(state).kicker);
+    render_cta_claim(buffer, vertical[1]);
+    match cta_layout_variant(state) {
+        1 => render_cta_rail_layout(buffer, vertical[2], state),
+        2 => render_cta_launcher_layout(buffer, vertical[2], state),
+        _ => render_cta_menu_layout(buffer, vertical[2], state),
     }
-
-    if let Some(footer) = lower.get(3) {
-        render_cta_footer(buffer, *footer, state.footer_variant);
-    }
+    render_cta_footer(buffer, vertical[3], state.footer_variant);
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));
@@ -521,74 +453,194 @@ fn render_cta_section(
     }
 }
 
-fn render_cta_route(buffer: &mut Buffer, area: Rect, route: CtaRoute) {
-    if area.width < 18 || area.height < 6 {
-        return;
-    }
-
-    let block = Block::bordered()
-        .border_style(Style::default().fg(colors::BORDER))
-        .style(Style::default().bg(colors::PANEL));
-    let inner = block.inner(area);
-    block.render(area, buffer);
-
-    let lanes = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(5)])
-        .split(inset_rect(inner, 1, 0));
-
-    let text = vec![
-        Line::from(Span::styled(
-            route.label,
+fn render_cta_intro(buffer: &mut Buffer, area: Rect, section: HomeSection, _kicker: &str) {
+    Paragraph::new(Text::from(vec![
+        Line::from(vec![Span::styled(
+            section.eyebrow,
             Style::default()
                 .fg(colors::ACCENT)
                 .add_modifier(Modifier::BOLD),
-        )),
+        )]),
         Line::raw(""),
-        Line::from(Span::styled(
-            route.title,
+        Line::from(vec![Span::styled(
+            section.title,
             Style::default()
                 .fg(colors::TEXT)
                 .add_modifier(Modifier::BOLD),
-        )),
-        Line::raw(""),
+        )]),
+        Line::from(vec![Span::styled(
+            section.role,
+            Style::default().fg(colors::MUTED),
+        )]),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(area, buffer);
+}
+
+fn render_cta_menu_layout(buffer: &mut Buffer, area: Rect, state: &CtaState) {
+    let routes = &cta_copy_set(state).routes;
+    if area.width >= 108 {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(33),
+                Constraint::Percentage(33),
+                Constraint::Percentage(34),
+            ])
+            .split(area);
+        for (route, col) in routes.iter().zip(cols.iter()) {
+            render_cta_menu_item(buffer, inset_rect(*col, 1, 0), *route);
+        }
+    } else {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(4),
+                Constraint::Length(4),
+                Constraint::Length(4),
+            ])
+            .split(area);
+        for (route, row) in routes.iter().zip(rows.iter()) {
+            render_cta_menu_item(buffer, *row, *route);
+        }
+    }
+}
+
+fn render_cta_rail_layout(buffer: &mut Buffer, area: Rect, state: &CtaState) {
+    let routes = &cta_copy_set(state).routes;
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(5),
+            Constraint::Length(5),
+            Constraint::Length(5),
+        ])
+        .split(area);
+
+    for (route, row) in routes.iter().zip(rows.iter()) {
+        render_cta_rail_item(buffer, *row, *route);
+    }
+}
+
+fn render_cta_launcher_layout(buffer: &mut Buffer, area: Rect, state: &CtaState) {
+    render_cta_launcher_family(buffer, area, state, "$");
+}
+
+fn render_cta_launcher_family(buffer: &mut Buffer, area: Rect, state: &CtaState, marker: &str) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(6),
+            Constraint::Length(2),
+            Constraint::Length(2),
+        ])
+        .split(area);
+    let routes = &cta_copy_set(state).routes;
+    render_cta_primary_launcher_item(buffer, rows[0], routes[0], marker);
+    render_cta_launcher_tail(buffer, rows[1], routes[1]);
+    render_cta_launcher_tail(buffer, rows[2], routes[2]);
+}
+
+fn render_cta_menu_item(buffer: &mut Buffer, area: Rect, route: CtaRoute) {
+    if area.width < 18 || area.height < 2 {
+        return;
+    }
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(2)])
+        .split(inset_rect(area, 1, 0));
+
+    Paragraph::new(Text::from(vec![Line::from(vec![
+        Span::styled("> ", Style::default().fg(colors::ACCENT)),
+        Span::styled(route.label, Style::default().fg(colors::ACCENT)),
+        Span::styled("  ", Style::default().fg(colors::TEXT)),
+        Span::styled(route.title, Style::default().fg(colors::TEXT)),
+        Span::styled("  ", Style::default().fg(colors::MUTED)),
+        Span::styled(route.action, Style::default().fg(colors::MUTED)),
+    ])]))
+    .wrap(Wrap { trim: true })
+    .render(rows[0], buffer);
+
+    Paragraph::new(Text::from(vec![Line::from(Span::styled(
+        route.body,
+        Style::default().fg(colors::MUTED),
+    ))]))
+    .wrap(Wrap { trim: true })
+    .render(rows[1], buffer);
+}
+
+fn render_cta_rail_item(buffer: &mut Buffer, area: Rect, route: CtaRoute) {
+    if area.width < 24 || area.height < 3 {
+        return;
+    }
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(14), Constraint::Min(16)])
+        .split(inset_rect(area, 1, 0));
+
+    Paragraph::new(Text::from(vec![
+        Line::from(vec![
+            Span::styled("| ", Style::default().fg(colors::ACCENT)),
+            Span::styled(route.label, Style::default().fg(colors::ACCENT)),
+        ]),
+        Line::from(Span::styled(route.title, Style::default().fg(colors::TEXT))),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(cols[0], buffer);
+
+    Paragraph::new(Text::from(vec![
         Line::from(Span::styled(route.body, Style::default().fg(colors::TEXT))),
-    ];
+        Line::from(Span::styled(
+            route.action,
+            Style::default().fg(colors::MUTED),
+        )),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(cols[1], buffer);
+}
 
-    Paragraph::new(Text::from(text))
-        .wrap(Wrap { trim: true })
-        .render(lanes[0], buffer);
+fn render_cta_primary_launcher_item(
+    buffer: &mut Buffer,
+    area: Rect,
+    route: CtaRoute,
+    marker: &str,
+) {
+    if area.width < 18 || area.height < 3 {
+        return;
+    }
 
-    let separator = "·".repeat(lanes[1].width as usize);
-    Paragraph::new(Line::from(Span::styled(
-        separator,
-        Style::default().fg(colors::BORDER),
-    )))
-    .render(Rect::new(lanes[1].x, lanes[1].y, lanes[1].width, 1), buffer);
-
-    let meta = vec![
+    Paragraph::new(Text::from(vec![
         Line::from(vec![
-            Span::styled("for ", Style::default().fg(colors::MUTED)),
-            Span::styled(route.audience, Style::default().fg(colors::TEXT)),
+            Span::styled(format!("{marker} "), Style::default().fg(colors::ACCENT)),
+            Span::styled(route.label, Style::default().fg(colors::ACCENT)),
+            Span::styled("  ", Style::default().fg(colors::TEXT)),
+            Span::styled(route.title, Style::default().fg(colors::TEXT)),
         ]),
-        Line::raw(""),
-        Line::from(vec![
-            Span::styled("go ", Style::default().fg(colors::ACCENT)),
-            Span::styled(route.action, Style::default().fg(colors::TEXT)),
-        ]),
-    ];
+        Line::from(Span::styled(route.body, Style::default().fg(colors::MUTED))),
+        Line::from(Span::styled(
+            route.action,
+            Style::default().fg(colors::TEXT),
+        )),
+    ]))
+    .wrap(Wrap { trim: true })
+    .render(inset_rect(area, 1, 0), buffer);
+}
 
-    Paragraph::new(Text::from(meta))
-        .wrap(Wrap { trim: true })
-        .render(
-            Rect::new(
-                lanes[1].x,
-                lanes[1].y.saturating_add(1),
-                lanes[1].width,
-                lanes[1].height.saturating_sub(1),
-            ),
-            buffer,
-        );
+fn render_cta_launcher_tail(buffer: &mut Buffer, area: Rect, route: CtaRoute) {
+    if area.width < 18 || area.height < 1 {
+        return;
+    }
+
+    Paragraph::new(Text::from(vec![Line::from(vec![
+        Span::styled("$ ", Style::default().fg(colors::MUTED)),
+        Span::styled(route.label, Style::default().fg(colors::TEXT)),
+        Span::styled(" ", Style::default().fg(colors::MUTED)),
+        Span::styled(route.action, Style::default().fg(colors::MUTED)),
+    ])]))
+    .wrap(Wrap { trim: true })
+    .render(inset_rect(area, 1, 0), buffer);
 }
 
 fn render_cta_footer(buffer: &mut Buffer, area: Rect, footer_variant: u16) {
@@ -598,35 +650,55 @@ fn render_cta_footer(buffer: &mut Buffer, area: Rect, footer_variant: u16) {
 
     let lines = match footer_variant % 3 {
         1 => vec![Line::from(Span::styled(
-            "GPL-3.0 for open source work. Business licensing available for commercial deployment.",
+            "Commercial licensing is available when you need it.",
             Style::default().fg(colors::MUTED),
         ))],
         2 => vec![Line::from(Span::styled(
-            "Open source by default. Commercial path available when you need one.",
+            "Open source by default. Reach out if you need a different path.",
             Style::default().fg(colors::MUTED),
         ))],
         _ => vec![
             Line::from(vec![
                 Span::styled(
-                    "open core ",
+                    "license ",
                     Style::default()
                         .fg(colors::ACCENT)
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    "GPL-3.0 for open source work. Business licensing available for commercial deployment.",
+                    "GPL-3.0 for the repo. Contact is available for licensing questions.",
                     Style::default().fg(colors::MUTED),
                 ),
             ]),
-            Line::from(Span::styled(
-                "The site should make the path obvious without forcing the same pitch on every reader.",
-                Style::default().fg(colors::MUTED),
-            )),
         ],
     };
 
     Paragraph::new(Text::from(lines))
-        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true })
+        .render(area, buffer);
+}
+
+fn render_cta_claim(buffer: &mut Buffer, area: Rect) {
+    if area.width < 24 || area.height < 3 {
+        return;
+    }
+
+    let lines = CTA_CLOSING_CLAIM
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let style = if index == 0 {
+                Style::default()
+                    .fg(colors::TEXT)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(colors::MUTED)
+            };
+            Line::from(Span::styled(*line, style))
+        })
+        .collect::<Vec<_>>();
+
+    Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: true })
         .render(area, buffer);
 }
@@ -639,6 +711,87 @@ fn cta_copy_set(state: &CtaState) -> CtaCopySet {
     CTA_COPY_SETS[state.copy_variant as usize % CTA_COPY_SETS.len()]
 }
 
+#[derive(Clone, Copy)]
+struct ExplanationSectionLayout {
+    intro: Rect,
+    summary: Rect,
+    graph: Rect,
+}
+
+fn explanation_content_rect(area: Rect) -> Rect {
+    let content_inset_x = if area.width < 96 { 2 } else { 4 };
+    let content_inset_y = 2;
+    Rect::new(
+        area.x.saturating_add(content_inset_x),
+        area.y.saturating_add(content_inset_y),
+        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
+        area.height
+            .saturating_sub(content_inset_y.saturating_add(3)),
+    )
+}
+
+fn explanation_intro_height(content_width: u16) -> u16 {
+    if content_width < 110 { 10 } else { 8 }
+}
+
+fn measure_explanation_layout(area: Rect) -> Option<ExplanationSectionLayout> {
+    if area.width < 8 || area.height < 6 {
+        return None;
+    }
+
+    let content = explanation_content_rect(area);
+    if content.width == 0 || content.height == 0 {
+        return None;
+    }
+
+    let stacked = content.width < 110;
+    let intro_height = explanation_intro_height(content.width).min(content.height);
+    let intro = Rect::new(content.x, content.y, content.width, intro_height);
+
+    let lower_y = intro.y.saturating_add(intro.height);
+    let lower_height = content.height.saturating_sub(intro.height);
+    let lower_area = Rect::new(content.x, lower_y, content.width, lower_height);
+    let lower = explanation_lower_layout(lower_area, stacked);
+    if lower.len() < 2 {
+        return None;
+    }
+
+    if stacked {
+        return Some(ExplanationSectionLayout {
+            intro,
+            summary: lower[0],
+            graph: lower[1],
+        });
+    }
+
+    let summary_height = explanation_summary_height(lower[0]).min(lower[0].height);
+    let graph_height = explanation_graph_frame_height(lower[1], summary_height);
+    Some(ExplanationSectionLayout {
+        intro,
+        summary: Rect::new(lower[0].x, lower[0].y, lower[0].width, summary_height),
+        graph: Rect::new(lower[1].x, lower[1].y, lower[1].width, graph_height),
+    })
+}
+
+pub fn measured_explanation_section_height(area: Rect) -> u16 {
+    if area.width < 8 {
+        return area.height;
+    }
+
+    let content = explanation_content_rect(area);
+    let intro_height = explanation_intro_height(content.width);
+    let stacked = content.width < 110;
+
+    let lower_height = if stacked {
+        20
+    } else {
+        let summary_height = explanation_summary_height(Rect::new(0, 0, content.width, u16::MAX));
+        explanation_graph_frame_height(Rect::new(0, 0, content.width, u16::MAX), summary_height)
+    };
+
+    5u16.saturating_add(intro_height).saturating_add(lower_height)
+}
+
 fn render_explanation_section(
     buffer: &mut Buffer,
     area: Rect,
@@ -646,24 +799,9 @@ fn render_explanation_section(
     has_next: bool,
     explanation_state: &ExplanationGraphState,
 ) {
-    let content_inset_x = if area.width < 96 { 2 } else { 4 };
-    let content_inset_y = 2;
-    let content = Rect::new(
-        area.x.saturating_add(content_inset_x),
-        area.y.saturating_add(content_inset_y),
-        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
-        area.height
-            .saturating_sub(content_inset_y.saturating_add(3)),
-    );
-
-    let stacked = content.width < 110;
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(if stacked { 10 } else { 8 }),
-            Constraint::Min(14),
-        ])
-        .split(content);
+    let Some(layout) = measure_explanation_layout(area) else {
+        return;
+    };
 
     Paragraph::new(Text::from(vec![
         Line::from(vec![Span::styled(
@@ -685,11 +823,10 @@ fn render_explanation_section(
         )]),
     ]))
     .wrap(Wrap { trim: true })
-    .render(vertical[0], buffer);
+    .render(layout.intro, buffer);
 
-    let lower = explanation_lower_layout(vertical[1], stacked);
-    render_explanation_summary(buffer, lower[0], explanation_state);
-    render_explanation_graph_section(buffer, lower[1], explanation_state);
+    render_explanation_summary(buffer, layout.summary, explanation_state);
+    render_explanation_graph_section(buffer, layout.graph, explanation_state);
 
     if has_next {
         let y = area.y.saturating_add(area.height.saturating_sub(2));
@@ -703,27 +840,7 @@ fn render_explanation_section(
 }
 
 pub fn explanation_graph_area(area: Rect) -> Option<Rect> {
-    if area.width < 8 || area.height < 6 {
-        return None;
-    }
-    let content_inset_x = if area.width < 96 { 2 } else { 4 };
-    let content_inset_y = 2;
-    let content = Rect::new(
-        area.x.saturating_add(content_inset_x),
-        area.y.saturating_add(content_inset_y),
-        area.width.saturating_sub(content_inset_x.saturating_mul(2)),
-        area.height
-            .saturating_sub(content_inset_y.saturating_add(3)),
-    );
-    let stacked = content.width < 110;
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(if stacked { 9 } else { 7 }),
-            Constraint::Min(14),
-        ])
-        .split(content);
-    Some(explanation_lower_layout(vertical[1], stacked)[1])
+    measure_explanation_layout(area).map(|layout| layout.graph)
 }
 
 fn explanation_lower_layout(area: Rect, stacked: bool) -> Vec<Rect> {
@@ -736,9 +853,25 @@ fn explanation_lower_layout(area: Rect, stacked: bool) -> Vec<Rect> {
     } else {
         Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(34), Constraint::Percentage(66)])
+            .constraints([Constraint::Percentage(43), Constraint::Percentage(57)])
             .split(area)
             .to_vec()
+    }
+}
+
+fn explanation_summary_height(area: Rect) -> u16 {
+    let top_height = 5;
+    let section_height = if area.width < 44 { 6 } else { 5 };
+    let total = top_height + section_height * 5;
+    total.min(area.height)
+}
+
+fn explanation_graph_frame_height(area: Rect, summary_height: u16) -> u16 {
+    let padded = summary_height.saturating_add(2);
+    if area.height <= 18 {
+        area.height
+    } else {
+        padded.clamp(18, area.height)
     }
 }
 
@@ -873,7 +1006,8 @@ fn render_demo_callouts(
         return;
     }
 
-    let layouts = demo_callout_layouts(area, callouts, note_tunings);
+    let focus_anchor = demo_info.anchors.last().map(|(anchor, _, _)| *anchor);
+    let layouts = demo_callout_layouts(area, callouts, note_tunings, focus_anchor);
     for (callout, layout) in callouts.iter().zip(layouts.iter()) {
         let rect = layout.rect;
         let active = demo_info.is_active(callout.anchor);
@@ -890,12 +1024,14 @@ fn render_demo_callouts(
             Style::default().fg(colors::MUTED)
         };
         let mut lines = vec![Line::from(Span::styled(callout.title, title_style))];
-        lines.extend(
-            callout
-                .body
-                .split('\n')
-                .map(|line| Line::from(Span::styled(line, body_style))),
-        );
+        if layout.show_body {
+            lines.extend(
+                callout
+                    .body
+                    .split('\n')
+                    .map(|line| Line::from(Span::styled(line, body_style))),
+            );
+        }
         let block = Block::bordered()
             .border_style(Style::default().fg(if active {
                 colors::ACCENT
@@ -925,7 +1061,8 @@ fn render_demo_connectors(
         return;
     }
 
-    let layouts = demo_callout_layouts(notes_rect, callouts, note_tunings);
+    let focus_anchor = demo_info.anchors.last().map(|(anchor, _, _)| *anchor);
+    let layouts = demo_callout_layouts(notes_rect, callouts, note_tunings, focus_anchor);
     let mut items = Vec::with_capacity(layouts.len());
     for (index, layout) in layouts.iter().enumerate() {
         items.push(AnnotationItem {
@@ -971,7 +1108,9 @@ fn render_demo_connectors(
         DemoTarget::Note(index) => layouts.get(index).map(|layout| layout.anchor),
     });
     let mut surface = area;
-    surface.x = playback_rect.x.saturating_add(2);
+    surface.x = playback_rect
+        .x
+        .saturating_add(playback_rect.width.saturating_sub(1));
     surface.width = notes_rect
         .x
         .saturating_add(notes_rect.width)
@@ -984,103 +1123,161 @@ fn demo_callout_layouts(
     area: Rect,
     callouts: &[DemoCallout],
     note_tunings: &[DemoNoteTuning],
+    focus_anchor: Option<DemoAnchor>,
 ) -> Vec<DemoCalloutLayout> {
     let count = callouts.len();
     if count == 0 || area.width < 20 || area.height < 8 {
         return Vec::new();
     }
 
-    let single_column = area.width < 42;
-    let gap = if single_column { 0 } else { 2 };
-    let max_inset = if single_column {
-        0
-    } else {
-        area.width.saturating_sub(24)
-    };
+    let full = demo_callout_layout_attempt(area, callouts, note_tunings, false, 2, focus_anchor);
+    if demo_callout_layout_fits(area, &full) {
+        return full;
+    }
+
+    let compact = demo_callout_layout_attempt(area, callouts, note_tunings, true, 0, focus_anchor);
+    if demo_callout_layout_fits(area, &compact) {
+        return compact;
+    }
+
+    demo_callout_layout_attempt(area, callouts, note_tunings, true, 0, None)
+}
+
+fn demo_callout_layout_attempt(
+    area: Rect,
+    callouts: &[DemoCallout],
+    note_tunings: &[DemoNoteTuning],
+    single_column: bool,
+    gap: u16,
+    focus_anchor: Option<DemoAnchor>,
+) -> Vec<DemoCalloutLayout> {
+    let (_, base_width, max_inset) = demo_callout_width_policy(area);
     let inset_pattern = [4_u16, 0_u16, 6_u16];
-    let width_pattern = [31_u16, 35_u16, 30_u16];
-    let mut box_heights = Vec::with_capacity(count);
+    let mut box_heights = Vec::with_capacity(callouts.len());
+    let mut show_body = Vec::with_capacity(callouts.len());
     let mut total_height = 0u16;
+
     for (index, callout) in callouts.iter().enumerate() {
         let tuning = note_tunings
             .get(index)
             .copied()
             .unwrap_or(DEMO_NOTE_TUNINGS_DEFAULT[index % DEMO_NOTE_TUNINGS_DEFAULT.len()]);
-        let width = if single_column {
-            area.width
-        } else {
-            (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
-                .clamp(24, area.width as i16) as u16
-        };
-        let height = demo_callout_height(*callout, width);
+        let width = demo_callout_width(area, single_column, base_width, tuning);
+        let display_body = focus_anchor.is_some_and(|anchor| anchor == callout.anchor);
+        let height = demo_callout_height(*callout, width, display_body);
+        show_body.push(display_body);
         box_heights.push(height);
         total_height = total_height.saturating_add(height);
     }
-    total_height = total_height.saturating_add(count.saturating_sub(1) as u16 * gap);
+
+    total_height = total_height.saturating_add(callouts.len().saturating_sub(1) as u16 * gap);
     let top_inset = area.height.saturating_sub(total_height) / 2;
 
-    let mut layouts = Vec::with_capacity(count);
+    let mut layouts = Vec::with_capacity(callouts.len());
     let mut cursor_y = area.y.saturating_add(top_inset);
-    for index in 0..count {
+    for index in 0..callouts.len() {
         let tuning = note_tunings
             .get(index)
             .copied()
             .unwrap_or(DEMO_NOTE_TUNINGS_DEFAULT[index % DEMO_NOTE_TUNINGS_DEFAULT.len()]);
         let box_height = box_heights[index];
-        let width = if single_column {
-            area.width
-        } else {
-            (width_pattern[index % width_pattern.len()] as i16 + tuning.width_delta)
-                .clamp(24, area.width as i16) as u16
-        };
+        let width = demo_callout_width(area, single_column, base_width, tuning);
         let inset = if single_column {
             0
         } else {
             (inset_pattern[index % inset_pattern.len()] as i16 + tuning.inset_dx)
                 .clamp(0, max_inset as i16) as u16
         };
-        let y = (cursor_y as i16 + tuning.y_offset).clamp(
-            area.y as i16,
-            area.y
-                .saturating_add(area.height.saturating_sub(box_height)) as i16,
-        ) as u16;
-        let rect = Rect::new(
-            area.x.saturating_add(inset),
-            y,
-            width,
-            box_height.min(area.y.saturating_add(area.height).saturating_sub(y)),
-        );
+        let y = cursor_y;
+        let rect = Rect::new(area.x.saturating_add(inset), y, width, box_height);
         layouts.push(DemoCalloutLayout {
             rect,
             anchor: Anchor::rect_edge(rect, AnchorSide::Left).offset(1, 0),
+            show_body: show_body[index],
         });
         cursor_y = cursor_y.saturating_add(box_height).saturating_add(gap);
     }
+
     layouts
 }
 
-fn demo_callout_height(callout: DemoCallout, width: u16) -> u16 {
+fn demo_callout_layout_fits(area: Rect, layouts: &[DemoCalloutLayout]) -> bool {
+    let max_x = area.x.saturating_add(area.width);
+    let max_y = area.y.saturating_add(area.height);
+    layouts.iter().all(|layout| {
+        layout.rect.x >= area.x
+            && layout.rect.y >= area.y
+            && layout.rect.x.saturating_add(layout.rect.width) <= max_x
+            && layout.rect.y.saturating_add(layout.rect.height) <= max_y
+    })
+}
+
+fn demo_callout_width_policy(area: Rect) -> (bool, u16, u16) {
+    let min_width = demo_callout_min_width();
+    if area.width <= min_width.saturating_add(6) {
+        return (true, area.width, 0);
+    }
+
+    let stagger_budget = 6;
+    let bounded_width = area.width.saturating_sub(stagger_budget);
+    let base_width = bounded_width.clamp(min_width, 38);
+    let max_inset = area.width.saturating_sub(base_width);
+    (false, base_width, max_inset)
+}
+
+fn demo_callout_width(area: Rect, single_column: bool, base_width: u16, tuning: DemoNoteTuning) -> u16 {
+    if single_column {
+        area.width
+    } else {
+        (base_width as i16 + tuning.width_delta).clamp(
+            demo_callout_min_width() as i16,
+            area.width as i16,
+        ) as u16
+    }
+}
+
+fn demo_callout_min_width() -> u16 {
+    demo_callout_inner_left_lane().saturating_add(demo_callout_inner_right_gutter()) + 24 + 2
+}
+
+fn demo_callout_height(callout: DemoCallout, width: u16, show_body: bool) -> u16 {
     let inner = Block::bordered().inner(Rect::new(0, 0, width, u16::MAX));
     let text_rect = demo_callout_text_rect(inner);
     let text_width = text_rect.width.max(1) as usize;
     let title_lines = wrapped_text_lines(callout.title, text_width);
-    let body_lines = callout
-        .body
-        .split('\n')
-        .map(|line| wrapped_text_lines(line, text_width))
-        .sum::<u16>();
+    let body_lines = if show_body {
+        callout
+            .body
+            .split('\n')
+            .map(|line| wrapped_text_lines(line, text_width))
+            .sum::<u16>()
+    } else {
+        0
+    };
     let text_height = title_lines.saturating_add(body_lines.max(1));
     text_height.saturating_add(2).max(7)
 }
 
 fn demo_callout_text_rect(inner: Rect) -> Rect {
-    let left_lane = inner.width.min(3);
+    let left_lane = inner.width.min(demo_callout_inner_left_lane());
+    let right_gutter = inner
+        .width
+        .saturating_sub(left_lane)
+        .min(demo_callout_inner_right_gutter());
     Rect::new(
         inner.x.saturating_add(left_lane),
         inner.y,
-        inner.width.saturating_sub(left_lane),
+        inner.width.saturating_sub(left_lane.saturating_add(right_gutter)),
         inner.height,
     )
+}
+
+fn demo_callout_inner_left_lane() -> u16 {
+    3
+}
+
+fn demo_callout_inner_right_gutter() -> u16 {
+    1
 }
 
 fn inset_rect(area: Rect, x: u16, y: u16) -> Rect {
@@ -1225,20 +1422,20 @@ pub fn render_cta_inspector(
         InspectorPropertyRow {
             label: "layout",
             value: match cta_layout_variant(state) {
-                1 => String::from("stack"),
-                2 => String::from("hybrid"),
-                _ => String::from("columns"),
+                1 => String::from("rail"),
+                2 => String::from("launcher"),
+                _ => String::from("menu"),
             },
-            detail: Some(String::from("[0..2] columns / stack / hybrid")),
+            detail: Some(String::from("[0..2] menu / rail / launcher")),
         },
         InspectorPropertyRow {
             label: "copy",
             value: match state.copy_variant as usize % CTA_COPY_SETS.len() {
-                1 => String::from("argument"),
-                2 => String::from("blunt"),
-                _ => String::from("default"),
+                1 => String::from("technical"),
+                2 => String::from("business"),
+                _ => String::from("direct"),
             },
-            detail: Some(String::from("[0..2] route copy set")),
+            detail: Some(String::from("[0..2] route tone")),
         },
         InspectorPropertyRow {
             label: "footer",
@@ -1309,4 +1506,48 @@ fn cycle_cta_field(field: &mut u16, len: u16, default: u16, key: ratzilla::event
 
 pub fn section_index(id: &str) -> Option<usize> {
     HOME_SECTIONS.iter().position(|section| section.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_callout_text_rect_reserves_right_gutter() {
+        let rect = demo_callout_text_rect(Rect::new(0, 0, 30, 8));
+        assert_eq!(rect.x, 3);
+        assert_eq!(rect.width, 26);
+    }
+
+    #[test]
+    fn demo_callout_layouts_stay_within_notes_area() {
+        let area = Rect::new(0, 0, 38, 28);
+        let layouts =
+            demo_callout_layouts(area, CALLOUTS_CONTRAST, &DEMO_NOTE_TUNINGS_DEFAULT, None);
+
+        assert_eq!(layouts.len(), 3);
+        assert!(layouts.iter().all(|layout| {
+            layout.rect.x >= area.x
+                && layout.rect.y >= area.y
+                && layout.rect.x.saturating_add(layout.rect.width)
+                    <= area.x.saturating_add(area.width)
+                && layout.rect.y.saturating_add(layout.rect.height)
+                    <= area.y.saturating_add(area.height)
+        }));
+    }
+
+    #[test]
+    fn demo_callout_layouts_collapse_bodies_when_height_is_tight() {
+        let area = Rect::new(0, 0, 38, 22);
+        let layouts = demo_callout_layouts(
+            area,
+            CALLOUTS_CONTRAST,
+            &DEMO_NOTE_TUNINGS_DEFAULT,
+            Some(DemoAnchor::Verify),
+        );
+
+        assert_eq!(layouts.len(), 3);
+        assert_eq!(layouts.iter().filter(|layout| layout.show_body).count(), 1);
+        assert!(demo_callout_layout_fits(area, &layouts));
+    }
 }

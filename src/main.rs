@@ -111,7 +111,13 @@ fn webgl_options(grid_id: Option<&str>) -> WebGl2BackendOptions {
     }
 }
 
-fn initialize_router_viewport_once(_router: &InputRouter, _viewport: Rect) {}
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn initialize_router_viewport_once(router: &InputRouter, viewport: Rect) {
+    let current = router.viewport();
+    if current.width == 0 || current.height == 0 {
+        router.set_viewport(viewport);
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 fn current_browser_perf() -> bool {
@@ -239,6 +245,9 @@ fn start_multi_surface_terminals(
     let header_terminal = surface_terminal(SurfaceId::Header)?;
     let body_terminal = surface_terminal(SurfaceId::Body)?;
     let footer_terminal = surface_terminal(SurfaceId::Footer)?;
+    initialize_router_viewport_once(&header_router, header_terminal.size()?.into());
+    initialize_router_viewport_once(&body_router, body_terminal.size()?.into());
+    initialize_router_viewport_once(&footer_router, footer_terminal.size()?.into());
     let epoch = surface_epoch.get();
 
     draw_surface(
